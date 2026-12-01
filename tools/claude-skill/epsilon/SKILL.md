@@ -7,10 +7,11 @@ description: Epsilon, Erez's LaTeX reader. Use it (1) to push LaTeX notes, deriv
 
 Epsilon turns LaTeX into a reading page: typeset math (drawn once, as SVG), numbered equations with working
 references, a contents panel, footnotes in a sheet, citations, figures and TikZ, reading settings (font, size,
-light/dark). The tools live in one folder:
+light/dark). The tools live in one folder, the epsilon repo this skill's folder is in (three levels up; `-P` follows
+the `~/.claude/skills/epsilon` link to it):
 
 ```bash
-E="/Users/urbach/IAS Dropbox/Erez Urbach/code_proj/epsilon"
+E="$(cd -P ~/.claude/skills/epsilon/../../.. && pwd)"
 ```
 
 ## 1. Push a note into the app
