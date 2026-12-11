@@ -183,8 +183,9 @@ globalThis.L2M_searchRules = function (MACROS, PACKAGES) {
     if (GLYPH[q]) { w.glyph = alts(q); w.tex = "\\" + q; }         // "phi": the word, and the symbol
     else if (/^[A-Za-z]{3,}$/.test(q) && (OPS[q] || OPNAME.test(q))) w.tex = "\\" + q;   // "sum", "log": the word, and the command
     // one or two letters or digits (C, ab, x2 has its text): in the formulas, as drawn, case and all (as words they
-    // would be found in nearly every word)
-    if (!w.text && !w.tex && !w.glyph && /^[A-Za-z0-9]{1,2}$/.test(q)) return {tex: q};
+    // would be found in nearly every word); so a sign alone (*, +, =, <): a footnote's ∗, H^* and a*b's star for *
+    // (not ? alone, any glyph, nor TeX's % # & ~, nor a bracket or a stop)
+    if (!w.text && !w.tex && !w.glyph && /^([A-Za-z0-9]{1,2}|[*+\-=<>|\/!'])$/.test(q)) return {tex: q};
     if (!w.text && !w.tex && !w.glyph) return null;
     else if (/[^A-Za-z\s]/.test(q)) w.tex = q.replace(/\s+/g, ""); // "O(N)", "a+b": in the text, and in the formulas
     if (/^[A-Za-z]{3,}$/.test(q)) w.word = q.toLowerCase();   // "leading": in the text, and as written in formulas
@@ -362,7 +363,7 @@ globalThis.L2M_searchRules = function (MACROS, PACKAGES) {
       return x;
     });
     q.replace(/([_^])(\d{2,}|[a-z]{2,}|[A-Z]{2,})(?![A-Za-z0-9{])/g, function (x, s1, run, at) { add(at + 1, run.length, ["{" + run + "}"]); return x; });   // (x_ij^2, rho_AB)
-    q.replace(/\*/g, function (x, at, all) { if (!/[_^]\s*\{?\s*$|\\(begin|end)\s*\{[A-Za-z]*$|(^|[^\\])(\\\\)+$/.test(all.slice(Math.max(0, at - 20), at)) && !(/\\[A-Za-z]+$/.test(all.slice(Math.max(0, at - 30), at)) && /^[{\[]/.test(all.charAt(at + 1)))) add(at, 1, ["\\cdot ", "\\times "]); return x; });   // (u*v; a script's star, r_*, eqnarray* and a row's end \\* not)
+    q.replace(/\*/g, function (x, at, all) { if (/\S/.test(all.slice(0, at)) && /\S/.test(all.slice(at + 1)) && !/[_^]\s*\{?\s*$|\\(begin|end)\s*\{[A-Za-z]*$|(^|[^\\])(\\\\)+$/.test(all.slice(Math.max(0, at - 20), at)) && !(/\\[A-Za-z]+$/.test(all.slice(Math.max(0, at - 30), at)) && /^[{\[]/.test(all.charAt(at + 1)))) add(at, 1, ["\\cdot ", "\\times "]); return x; });   // (u*v; a script's star, r_*, eqnarray* and a row's end \\* not; a star with nothing on one side, alone, by*, *Here, a footnote's mark: the star only)
     q.replace(/(\S)(\s+)x(\s+)(?=\S)/g, function (x, a, s1, s2, at) { add(at + 1 + s1.length, 1, ["\\times "]); return x; });   // (2 x 10^3, N x M)
     return out.sort(function (x, y) { return x.at - y.at; });
   }
@@ -1054,7 +1055,7 @@ globalThis.L2M_searchRules = function (MACROS, PACKAGES) {
       .replace(/\\indices\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, "$1")
       .replace(/[_^]\s*\{\s*\}/g, "")                                                  // (an empty script, \eta^{*}{}^{}: none)
       .replace(/\{\s*([_^])\s*(\{[^{}]*\}|\\[A-Za-z]+|[^{}\\\s])\s*\}((?:\s*[_^]\s*(?:\{(?:[^{}]|\{[^{}]*\})*\}|\\[A-Za-z]+|[^{}\\\s])){0,2})/g, scriptGroup)   // (\mathsf{D}{_{\mu}}: \mathsf{D}_{\mu}; 31.71{^{\circ}}_{a}^{b}: 31.71_a^{\circ b})
-      .replace(/\\operatorname\*/g, "\\operatorname").replace(EMPTY_CMD, " ").replace(/(\\[A-Za-z]+)?\s*\{\s*\}(?=([A-Za-z])?)/g, function (x, c, l) { return c ? c + (l ? " " : "") : ""; })   // (x\,dx, a,\ b; \Gamma^\mu{}_{\nu\rho}, {}_2F_1)
+      .replace(/\\(operatorname|tag|newcommand|renewcommand|providecommand|DeclareMathOperator)\*/g, "\\$1").replace(/\\(begin|end)\{([A-Za-z]+)\*\}/g, "\\$1{$2}").replace(EMPTY_CMD, " ").replace(/(\\[A-Za-z]+)?\s*\{\s*\}(?=([A-Za-z])?)/g, function (x, c, l) { return c ? c + (l ? " " : "") : ""; })   // (x\,dx, a,\ b; \Gamma^\mu{}_{\nu\rho}, {}_2F_1; a star that is TeX's, not drawn: \operatorname*, align*, \tag*)
       .replace(/\\(?:lvert|rvert|vert|mid|shortmid)(?![A-Za-z])/g, "|").replace(/\\(?:lVert|rVert|Vert|parallel|shortparallel)(?![A-Za-z])/g, "\\|")
       .replace(/\\lbrack(?![A-Za-z])/g, "[").replace(/\\rbrack(?![A-Za-z])/g, "]").replace(/\\surd(?![A-Za-z])/g, "\\sqrt")   // (\surd x: the root's sign, as \sqrt x)
       .replace(/\\(?:mathrm|operatorname)\s*\{\s*(inj|proj)\s*\}\s*\\lim(?![A-Za-z])/g, "\\$1lim ")   // (\mathrm{inj}\lim: \injlim, as drawn)
@@ -1219,4 +1220,4 @@ globalThis.L2M_searchRules = function (MACROS, PACKAGES) {
     reEsc: reEsc, hex: hex};
 };
 // (this file's version: changed with every change to the rules; the PDF viewer for Chrome keeps its own copy and takes this one when it differs)
-globalThis.L2M_searchRules.version = "2026-11-16.1";
+globalThis.L2M_searchRules.version = "2026-12-11.1";
