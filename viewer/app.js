@@ -1579,7 +1579,10 @@
       cur.querySelector(".opt-note").textContent = f.note || "";
     }
     showFont(want["data-font"]);
-    inner.addEventListener("click", function (e) {
+    // (one listener, though the panel opens again and again: one more each time ran a choice as often, and the page
+    // width's changes, laid over one another, left the narrow width held)
+    if (inner.l2mClick) inner.removeEventListener("click", inner.l2mClick);
+    inner.addEventListener("click", inner.l2mClick = function (e) {
       var t = e.target.closest("[data-font-toggle]");
       if (t) {
         var pick = t.closest(".font-pick"), on = !pick.classList.contains("open");

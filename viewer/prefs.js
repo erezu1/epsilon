@@ -106,9 +106,12 @@
   window.L2M_applyWidth = function (w) { attr("data-width", w, "narrow"); };
   // the page width chosen: at once the bars and panels glide to it while the text fades out; the text keeps its width
   // until it is out of sight, is then laid out anew (KEEP holds the reader's place through it) and fades back in
+  var widthHeld = null, widthT = 0;               // (a change under way: the widths as they were before it, to give back)
   window.L2M_changeWidth = function (w, keep) {
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var held = Array.prototype.map.call(document.querySelectorAll("main, .app-pane-in, .peek-main"), function (el) {
+    // (another change while one is under way: the widths already held stay held, and only once given back: held anew,
+    // they were the first one's, and were kept for good)
+    if (!widthHeld) widthHeld = Array.prototype.map.call(document.querySelectorAll("main, .app-pane-in, .peek-main"), function (el) {
       var c = getComputedStyle(el), was = [el, el.style.width, el.style.maxWidth];
       el.style.width = c.width;
       el.style.maxWidth = c.width;
@@ -116,8 +119,11 @@
     });
     root.classList.add("l2m-widthing", "l2m-width-fade");
     clearTimeout(root.l2mWidthT);
+    clearTimeout(widthT);
     window.L2M_applyWidth(w);
-    setTimeout(function () {
+    widthT = setTimeout(function () {
+      var held = widthHeld;
+      widthHeld = null;
       (keep || function (f) { f(); })(function () {
         held.forEach(function (h) { h[0].style.width = h[1]; h[0].style.maxWidth = h[2]; });
       });
