@@ -2581,11 +2581,11 @@
     });
     return pickIndex;
   }
-  // the days whose picks make the deck: the last ten (D2, D10), newest first
+  // the days whose picks make the deck: picks.json's ten newest days (D2, D10), newest first
   function pickDays() {
-    var from = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10);
-    return ((picks && picks.days) || []).filter(function (d) { return d.day >= from && (d.picks || []).length; })
-      .sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : 0; });
+    return ((picks && picks.days) || []).slice()
+      .sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : 0; })
+      .slice(0, 10).filter(function (d) { return (d.picks || []).length; });
   }
   function pickCards() {                              // each of their picks once, with its card: by day, then pick order
     var seen = {}, out = [];
@@ -2922,7 +2922,7 @@
     return tf;
   }
   function pickUndo(id, prev, snap, tf) {
-    setSwipe(id, prev);
+    setSwipe(id, prev, true);
     deck.mode = snap.mode; deck.done = snap.done;
     deck.front = id;
     deck.back = {id: id, tf: tf};
@@ -2990,9 +2990,9 @@
     b.setAttribute("aria-label", n + (n === 1 ? " pick" : " picks") + " to look at");
   }
   // the decisions: kept here at once, written to the library a moment later (all those made meanwhile in one write)
-  function setSwipe(id, e) {
+  function setSwipe(id, e, now) {                   // (now: an Undo, a change made now though e is older)
     if (e) swipes[id] = e; else delete swipes[id];
-    swipeOps[id] = {e: e || null, t: e ? Date.parse(e.at) : Date.now()};
+    swipeOps[id] = {e: e || null, t: e && !now ? Date.parse(e.at) : Date.now()};
     store("pickSwipes", swipes);
     store("pickOps", swipeOps);
     picksBadge();
@@ -3285,7 +3285,7 @@
             clearInterval(feedCheck.timer);
             var n = adoptFeed(f);
             feedCheck = null;
-            picksDue();
+            refreshNow();                               // (picks.json too, and then picksDue)
             if (isPage(current)) renderNew();
             toast(n ? n + (n === 1 ? " new paper." : " new papers.") : "No new papers since the last check.");
           } else if (++feedCheck.tries > 30) {
@@ -3822,13 +3822,16 @@
   // The lists come at once from the copies kept on this device; the fresh ones follow from the network, and
   // the lists are drawn again only if they changed. With nothing kept yet, stand-ins show while they come.
   // (picks.json and taste.json: the daily picks, D1–D12; either may not exist)
-  var LISTS = ["library.json", "feed.json", "config.json", "picks.json", "taste.json"], listText = [null, null, null, null, null];
+  var LISTS = ["library.json", "feed.json", "config.json", "picks.json", "taste.json", "swipes.json"], listText = [null, null, null, null, null, null];
   function useLists(t) {
     lib = t[0] ? JSON.parse(t[0]) : {papers: []};
     setTimeout(tellFailures, 800);
     feed = t[1] ? JSON.parse(t[1]) : null;
     config = t[2] ? JSON.parse(t[2]) : null;
     picksIn(t[3], t[4]);
+    if (t[5] && t[5] !== listText[5]) {                // (the other devices' decisions, with ours still to be written on top)
+      try { swipes = applyOps(JSON.parse(t[5]), swipeOps); store("pickSwipes", swipes); } catch (e) {}
+    }
     listText = t;
   }
   function savedLists() {

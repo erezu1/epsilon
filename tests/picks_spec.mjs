@@ -466,6 +466,13 @@ function makeLib(name, {picks = true, taste = true, swipes = true, tweak = true}
   for (const f of ["library.json", "reading.json", "config.json"]) {
     if (fs.existsSync(path.join(LIBSRC, f))) fs.copyFileSync(path.join(LIBSRC, f), path.join(dir, f));
   }
+  // the picks not in the library copy (the real library may hold some of them by now: an add must convert)
+  const lj = readJ(path.join(dir, "library.json"));
+  if (lj && Array.isArray(lj.papers)) {
+    const ids = new Set(PICKS.days.flatMap(d => d.picks));
+    lj.papers = lj.papers.filter(x => !ids.has(String(x.key || (x.arxiv && x.arxiv.id) || "").replace(/v\d+$/, "")));
+    writeJ(path.join(dir, "library.json"), lj);
+  }
   writeJ(path.join(dir, "feed.json"), FEED);
   if (picks) {
     const p = JSON.parse(JSON.stringify(PICKS));
@@ -594,8 +601,10 @@ async function phone(srv) {
     const whys = pp0.why.slice(0, 4).map(w => norm(w[1]));
     const miss = whys.filter(w => !t.includes(w.slice(0, Math.min(18, w.length))));
     if (miss.length) return "missing: " + miss.join(" | ");
-    const idx = whys.map(w => t.indexOf(w.slice(0, Math.min(18, w.length))));
-    return idx.every((v, i) => i === 0 || v > idx[i - 1]) ? true : "not in the order of picks.json";
+    // (each looked for after the one before: a chip may begin with a name the authors' line has too)
+    let at = t.indexOf(whys[0].slice(0, Math.min(18, whys[0].length))), ok = at >= 0;
+    for (const w of whys.slice(1)) { const j = t.indexOf(w.slice(0, Math.min(18, w.length)), at + 1); if (j < 0) { ok = false; break; } at = j; }
+    return ok ? true : "not in the order of picks.json";
   });
   // the abstract: clipped, and opened in place by a tap on the card's body
   const absSnip = norm(it0.abstract).replace(/\$[^$]*\$/g, " ").split(/\s+/).slice(3, 9).join(" ");

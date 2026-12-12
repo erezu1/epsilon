@@ -1241,6 +1241,8 @@ html:not(.l2m-app-lists) main ol.refs li { text-align: inherit; -webkit-hyphens:
 /* (the last card's edge blank; what is on it fades in as it comes forward) */
 .pick-card > * { transition: opacity 240ms ease; }
 .pick-card[data-depth="2"] > * { opacity: 0; }
+/* (the next card's abstract, too: its edge under the top card shows no cut line; it fades in as the card comes forward) */
+.pick-card[data-depth="1"] > .pick-abs { opacity: 0; }
 .pick-card.pick-leaving { position: absolute; top: 0; left: 0; right: 0; z-index: 4; pointer-events: none; }
 .pick-card.pick-leaving.pick-later { z-index: 0; }                /* (put back: under the cards, to the back of the deck) */
 .pick-card.pick-dragging, .pick-card.pick-dragging .pick-stamp { transition: none; cursor: grabbing; }
@@ -1264,7 +1266,9 @@ html:not(.l2m-app-lists) main ol.refs li { text-align: inherit; -webkit-hyphens:
   flex: 1 1 0; min-height: 4.65em; margin-top: 10px; padding-bottom: 14px; overflow: hidden;
   font-size: 0.9em; line-height: 1.55; color: var(--muted);
   transition: opacity 240ms ease, color 240ms ease, -webkit-mask-position 340ms cubic-bezier(0.2, 0.8, 0.2, 1), mask-position 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent); mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent);
+  /* (clear by the padding's top: no faint half line cut by the card's edge) */
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent calc(100% - 14px));
+  mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent calc(100% - 14px));
   -webkit-mask-size: 100% calc(100% + 3.2em); mask-size: 100% calc(100% + 3.2em);
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: 0 100%; mask-position: 0 100%;
 }
