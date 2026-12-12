@@ -1104,7 +1104,7 @@
 
   // ---------------------------------------------------------------- conversions started here
   function pending() { return store("pending") || {}; }
-  function convert(ids, opts) {                 // opts.choose: offer the folder in the message (one paper, from Explore)
+  function convert(ids, opts) {                 // opts.choose: offer the folder in the message (one paper, from Explore); quiet: no message
     ids = ids.map(function (i) { return i.trim().replace(/^(https?:\/\/)?(www\.)?arxiv\.org\/(abs|pdf|html)\//, "").replace(/\.pdf$/, ""); })
       .filter(function (i) { return /^(\d{4}\.\d{4,5}|[a-z-]+(\.[A-Z]{2})?\/\d{7})(v\d+)?$/.test(i); });
     if (!ids.length) { toast("That is not an arXiv id or link."); return Promise.resolve(); }
@@ -1123,7 +1123,8 @@
       ids.forEach(function (i) { if (!p[arxivKey(i)]) p[arxivKey(i)] = {id: i, since: Date.now()}; });
       store("pending", p);
       var one = ids.length === 1 && opts && opts.choose ? arxivKey(ids[0]) : null;
-      if (one && !folderOf(one)) toastAct("Adding it to your library; it takes a few minutes.", "Choose folder", function () { paperSheet(one); });
+      if (opts && opts.quiet) {}                // (the deck says it itself: D6)
+      else if (one && !folderOf(one)) toastAct("Adding it to your library; it takes a few minutes.", "Choose folder", function () { paperSheet(one); });
       else toast("Converting " + esc(ids.join(", ")) + ". It takes a few minutes; it will appear in your library.", 6000);
       watch();
       refresh();
@@ -2548,8 +2549,509 @@
       row.style.transform = "";
     }
   }
+  // ---------------------------------------------------------------- daily picks: the deck at the top of Explore and
+  // the fit marks in its rows (docs/picks-design.md, D1–D12, E1–E4)
+  // picks.json is the job's: read with the lists (kept on the device as they are), never written here. swipes.json is
+  // the app's: a decision is kept on this device at once and written to the library a moment later, merged paper by
+  // paper with what another device wrote meanwhile (the later change wins); without write access it stays here (D11)
+  var picks = null, pickTaste = null, pickIndex = null, pickFollow = null, pickMathIn = null;
+  var PICK_MOVE = 340, PICK_EDGE = 8;                 // (the abstracts' time and curve; the edges of the cards behind)
+  var swipes = store("pickSwipes") || {}, swipeOps = store("pickOps") || {}, swipesBusy = false, swipesTimer = null, swipesPulled = 0;
+  var deck = {wrap: null, mode: null, done: {}, front: null, back: null, drag: null, leftH: 0, foldT: null};
+  function picksIn(pt, tt) {                          // (useLists: picks.json and taste.json as text, or null)
+    try { picks = pt ? JSON.parse(pt) : null; } catch (e) { picks = null; }
+    try { pickTaste = tt ? JSON.parse(tt) : null; } catch (e) { pickTaste = null; }
+    pickIndex = null; pickFollow = null;
+  }
+  function pickReduced() { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
+  function pickMath() {
+    if (picks && picks.math && picks.math.cache && pickMathIn !== picks.math.cache) { pickMathIn = picks.math.cache; addMath(picks.math); }
+  }
+  // every paper picks.json speaks of, by its key: its entry (score, level, why), its day, and whether it is a pick
+  function pickInfo() {
+    if (pickIndex) return pickIndex;
+    pickIndex = {};
+    ((picks && picks.days) || []).slice().sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : 0; }).forEach(function (d) {
+      var isPick = {};
+      (d.picks || []).forEach(function (id) { isPick[id] = 1; });
+      Object.keys(d.papers || {}).forEach(function (id) {
+        var k = arxivKey(id);
+        if (!pickIndex[k]) pickIndex[k] = {p: d.papers[id] || {}, day: d.day, pick: !!isPick[id]};
+      });
+    });
+    return pickIndex;
+  }
+  // the days whose picks make the deck: the last ten (D2, D10), newest first
+  function pickDays() {
+    var from = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10);
+    return ((picks && picks.days) || []).filter(function (d) { return d.day >= from && (d.picks || []).length; })
+      .sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : 0; });
+  }
+  function pickCards() {                              // each of their picks once, with its card: by day, then pick order
+    var seen = {}, out = [];
+    pickDays().forEach(function (d) {
+      (d.picks || []).forEach(function (id) {
+        if (seen[id]) return;
+        seen[id] = 1;
+        var item = (d.items || {})[id] || ((feed && feed.items) || []).filter(function (i) { return i.id === id; })[0];
+        if (item) out.push({id: id, day: d.day, item: item, p: (d.papers || {})[id] || {}});
+      });
+    });
+    return out;
+  }
+  function pickQueue() {                              // D2: undecided ones first (in that order), then those for later
+    var all = pickCards(), und = [], later = [];
+    all.forEach(function (c) { var s = swipes[c.id]; if (!s) und.push(c); else if (s.v === "later") later.push(c); });
+    later.sort(function (a, b) { return (Date.parse(swipes[a.id].at) || 0) - (Date.parse(swipes[b.id].at) || 0); });
+    return {all: all, und: und, later: later};
+  }
+  // the cards the deck shows, top first: the queue while an undecided card is left (D7: folded then); after "Show", the
+  // cards put back for later, or the newest day's picks with their decisions, each until decided again
+  function deckList() {
+    var q = pickQueue(), list;
+    if (deck.mode === "later") list = q.later;
+    else if (deck.mode === "review") { var nd = pickDays()[0]; list = q.all.filter(function (c) { return nd && c.day === nd.day; }); }
+    else list = q.und.length ? q.und.concat(q.later) : [];
+    if (deck.mode) list = list.filter(function (c) { return !deck.done[c.id]; });
+    if (deck.mode && !list.length) { deck.mode = null; deck.done = {}; return deckList(); }
+    if (deck.front) {                                 // (a card brought back by Undo: on top)
+      var at = list.map(function (c) { return c.id; }).indexOf(deck.front);
+      if (at > 0) list.unshift(list.splice(at, 1)[0]);
+    }
+    return list;
+  }
+  function pickCanAdd() { return !!(src && src.putJSON && src.run); }
+  // a followed author (taste.json's follow, by name): "Shai M. Chester" is also "Shai Chester" and "S. Chester"
+  function nameParts(n) {
+    var w = String(n || "").toLowerCase().replace(/[.,]/g, " ").replace(/\s+/g, " ").trim().split(" ");
+    return {full: w.join(" "), first: w[0] || "", last: w[w.length - 1] || ""};
+  }
+  function isFollowed(name) {
+    if (!pickFollow) pickFollow = ((pickTaste && pickTaste.follow) || []).map(function (f) { return nameParts(f && f.name); }).filter(function (f) { return f.full; });
+    if (!pickFollow.length) return false;
+    var a = nameParts(name);
+    return pickFollow.some(function (f) {
+      return f.full === a.full || (f.last === a.last && f.first && a.first && f.first[0] === a.first[0] &&
+        (f.first.indexOf(a.first) === 0 || a.first.indexOf(f.first) === 0));
+    });
+  }
+  function pickAuthorNames(a) {                       // E3: every name, those followed in ink
+    return (a || []).map(function (n) { return isFollowed(n) ? '<span class="au-follow">' + esc(n) + "</span>" : esc(n); }).join(", ");
+  }
+  function fitAuthors(a) { return '<span class="lib-authors" data-all>' + pickAuthorNames(a) + "</span>"; }   // (as authorsSpan)
+  function fitTag(id) {                               // E2
+    var x = pickInfo()[arxivKey(id)];
+    return x && x.pick ? '<span class="for-you-tag">For you</span>' : "";
+  }
+  function fitMark(id) {                              // E1: a dot (strong) or a ring (some), then the first reason
+    var x = pickInfo()[arxivKey(id)], lv = x && x.p && +x.p.level;
+    if (!lv) return "";
+    var w = (x.p.why || [])[0];
+    return '<span class="fit-mark" data-level="' + (lv >= 2 ? 2 : 1) + '">' + (w ? esc(w[1]) : "") + "</span>";
+  }
+  function fitSorted(items) {                         // E4: each day's papers by score, highest first (else arXiv's order)
+    if (store("fitSort") !== "fit" || !picks) return items;
+    var info = pickInfo();
+    function score(i) { var x = info[arxivKey(i.id)]; return x && x.p && typeof x.p.score === "number" ? x.p.score : -1; }
+    return items.map(function (i, n) { return {i: i, n: n, s: score(i)}; })
+      .sort(function (a, b) { return b.s - a.s || a.n - b.n; }).map(function (x) { return x.i; });
+  }
+  function fitSortHTML() {
+    var info = pickInfo();                            // (only with marks to order by)
+    if (!((feed && feed.items) || []).some(function (i) { return info[arxivKey(i.id)]; })) return "";
+    var fit = store("fitSort") === "fit";
+    return '<div class="seg app-seg fit-sort" role="radiogroup" aria-label="Order">' +
+      '<button type="button" class="seg-btn" role="radio" data-fit-sort="arxiv" aria-checked="' + !fit + '"><span>arXiv order</span></button>' +
+      '<button type="button" class="seg-btn" role="radio" data-fit-sort="fit" aria-checked="' + fit + '"><span>For you first</span></button></div>';
+  }
+  function fitSortWire(box) {
+    Array.prototype.forEach.call(box.querySelectorAll("[data-fit-sort]"), function (b) {
+      b.addEventListener("click", function () {
+        var v = b.getAttribute("data-fit-sort");
+        if (store("fitSort") === v || (v === "arxiv" && !store("fitSort"))) return;
+        store("fitSort", v);
+        renderNew();                                  // (the rows slide to their new places)
+      });
+    });
+  }
+  // Explore drawn afresh around the deck, which stays as it is (a card in flight flies on)
+  function picksKeep(box, html) {
+    var w = deck.wrap;
+    if (!w || w.parentNode !== box) { box.innerHTML = html; return; }
+    while (w.previousSibling) box.removeChild(w.previousSibling);
+    while (w.nextSibling) box.removeChild(w.nextSibling);
+    w.insertAdjacentHTML("afterend", html);
+  }
+  // the deck: its cards, the three buttons, the keys (wide screens), and the line it folds to
+  var PICK_LATER = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></g></svg>';
+  function picksMount(box) {
+    pickMath();
+    if (!pickCards().length) {                        // D10: nothing at all
+      if (deck.wrap) { deck.wrap.remove(); deck.wrap = null; }
+      picksBadge();
+      return;
+    }
+    if (!deck.wrap) deck.wrap = deckMake();
+    if (box.firstChild !== deck.wrap) box.insertBefore(deck.wrap, box.firstChild);
+    deckDraw(false);
+    picksBadge();
+  }
+  function deckMake() {
+    var I = theme.icons || {}, w = document.createElement("div");
+    w.className = "picks";
+    w.innerHTML = '<div id="picks-deck" class="picks-deck" tabindex="0" role="group" aria-roledescription="deck" aria-label="Your picks">' +
+      '<div class="pick-stack"></div><div class="pick-acts">' +
+      '<button type="button" class="bar-btn pick-btn" data-pick-act="no" aria-label="Not for me">' + (I.close || "&times;") + "</button>" +
+      '<button type="button" class="bar-btn pick-btn" data-pick-act="later" aria-label="Later">' + PICK_LATER + "</button>" +
+      '<button type="button" class="bar-btn pick-btn" data-pick-act="add" aria-label="Add to the library">' + (I.add || "+") + "</button></div>" +
+      '<p class="pick-keys"></p></div><div id="picks-done" class="pick-done" hidden></div>';
+    var d = w.querySelector("#picks-deck");
+    d.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-pick-act]");
+      if (b) { pickDecide(b.getAttribute("data-pick-act")); return; }
+      if (!e.target.closest("a, button")) d.focus({preventScroll: true});      // D9: clicked, it takes the keys
+      if (e.target.closest("a, button, .pick-chip")) return;
+      var card = e.target.closest(".pick-card[data-top]");
+      if (card && !(window.getSelection && String(window.getSelection()).length)) pickAbstract(card);   // D3
+    });
+    d.addEventListener("keydown", function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      var v = {ArrowLeft: "no", ArrowRight: "add", ArrowDown: "later"}[e.key];
+      if (v) { e.preventDefault(); pickDecide(v); return; }
+      if ((e.key === " " || e.key === "Spacebar") && !e.target.closest("a, button")) {
+        e.preventDefault();
+        var top = w.querySelector(".pick-card[data-top]");
+        if (top) pickAbstract(top);
+      }
+    });
+    w.querySelector(".pick-stack").addEventListener("pointerdown", pickDragStart);
+    w.querySelector("#picks-done").addEventListener("click", function (e) {
+      if (!e.target.closest("[data-pick-show]")) return;
+      deck.mode = pickQueue().later.length ? "later" : "review";      // D7
+      deck.done = {};
+      deckDraw(true);
+      var dk = w.querySelector("#picks-deck");
+      if (dk) dk.focus({preventScroll: true});
+    });
+    return w;
+  }
+  function pickDay(day) {
+    return new Date(day + "T12:00:00Z").toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long"});
+  }
+  var PICK_WAS = {add: "Added", no: "Not for me", later: "Later"};
+  function pickCardHTML(c) {
+    var it = c.item, k = arxivKey(c.id), s = swipes[c.id];
+    var got = ((lib && lib.papers) || []).some(function (x) { return keyOf(x) === k && x.status === "ok"; });
+    var href = got ? '?p=' + encodeURIComponent(k) + '" data-p="' + esc(k) :
+      "https://arxiv.org/abs/" + encodeURIComponent(c.id).replace(/%2F/g, "/") + '" target="_blank" rel="noopener';
+    var why = (c.p.why || []).slice(0, 4).map(function (x) {
+      return '<span class="pick-chip" data-kind="' + esc(x[0]) + '">' + esc(x[1]) + "</span>";
+    }).join("");
+    return '<span class="pick-stamp" data-stamp="add" aria-hidden="true">Add</span>' +
+      '<span class="pick-stamp" data-stamp="no" aria-hidden="true">Not for me</span>' +
+      '<a class="pick-title" draggable="false" href="' + href + '">' + (it.titleHtml || esc(it.title)) + "</a>" +
+      '<span class="pick-authors">' + pickAuthorNames(it.authors) + "</span>" +
+      '<span class="pick-meta">' + (deck.mode === "review" && s ? '<span class="pick-was" data-v="' + esc(s.v) + '">' + (PICK_WAS[s.v] || "") + "</span>" : "") +
+        (it.type === "cross" ? "cross-list from " + esc(it.category) : esc(it.category || "hep-th")) + " &middot; " +
+        '<a class="app-ext" draggable="false" href="https://arxiv.org/abs/' + encodeURIComponent(c.id).replace(/%2F/g, "/") + '" target="_blank" rel="noopener">' +
+        esc(c.id) + "</a> &middot; " + esc(pickDay(c.day)) + "</span>" +
+      (why ? '<span class="pick-why">' + why + "</span>" : "") +
+      '<div class="pick-abs">' + (it.abstractHtml || esc(it.abstract)) + "</div>";
+  }
+  function pickDepth(el, i) {
+    if (i === 0) { el.setAttribute("data-top", ""); el.removeAttribute("data-depth"); el.removeAttribute("aria-hidden"); el.inert = false; }
+    else { el.removeAttribute("data-top"); el.setAttribute("data-depth", String(i)); el.setAttribute("aria-hidden", "true"); el.inert = true; }
+  }
+  // draws the deck as the state now has it: the cards kept by paper (those that change place slide there; a new one
+  // comes in behind; one brought back by Undo returns from the side it left by), the deck folded or unfolded
+  function deckDraw(animate) {
+    var w = deck.wrap;
+    if (!w) return;
+    var anim = !!animate && !pickReduced() && w.isConnected;
+    var dk = w.querySelector("#picks-deck"), stack = w.querySelector(".pick-stack"), done = w.querySelector("#picks-done");
+    var list = deckList(), show = list.slice(0, 3), canAdd = pickCanAdd();
+    var addB = dk.querySelector('[data-pick-act="add"]');
+    if (addB.hidden === canAdd) addB.hidden = !canAdd;                          // D11
+    var keys = "<kbd>←</kbd> not for me &middot; <kbd>↓</kbd> later" + (canAdd ? " &middot; <kbd>→</kbd> add" : "") + " &middot; <kbd>Space</kbd> abstract";
+    var kp = dk.querySelector(".pick-keys");
+    if (kp.innerHTML !== keys) kp.innerHTML = keys;
+    dk.setAttribute("aria-label", "Your picks: left arrow, not for me; down arrow, later" + (canAdd ? "; right arrow, add" : "") + "; space, the abstract");
+    var old = {}, top0 = stack.querySelector(".pick-card[data-top]");
+    var h0 = deck.leftH || (top0 ? top0.offsetHeight : 0);
+    deck.leftH = 0;
+    Array.prototype.forEach.call(stack.querySelectorAll(".pick-card:not(.pick-leaving)"), function (el) { old[el.getAttribute("data-id")] = el; });
+    show.forEach(function (c, i) {
+      var el = old[c.id], sig = (deck.mode || "") + "|" + ((swipes[c.id] || {}).v || "") + "|" + (lib && lib.papers ? lib.papers.length : 0);
+      if (el) {
+        delete old[c.id];
+        if (el.l2mSig !== sig) { el.innerHTML = pickCardHTML(c); el.l2mSig = sig; }
+        pickDepth(el, i);
+        return;
+      }
+      el = document.createElement("div");
+      el.className = "pick-card glass glass-card";
+      el.setAttribute("data-id", c.id);
+      el.innerHTML = pickCardHTML(c);
+      el.l2mSig = sig;
+      var back = deck.back && deck.back.id === c.id ? deck.back : null;
+      pickDepth(el, anim && !back ? Math.max(i, 1) : i);
+      if (anim) {                                     // in from where it shows next: behind, faded; or from the side
+        el.style.transition = "none";
+        if (back) el.style.transform = back.tf; else el.style.opacity = "0";
+      }
+      stack.appendChild(el);
+      if (anim) {
+        void el.offsetWidth;
+        el.style.transition = el.style.opacity = el.style.transform = "";
+        pickDepth(el, i);
+      }
+    });
+    deck.back = null;
+    Object.keys(old).forEach(function (id) {          // (no longer shown: gone, fading if it can be seen)
+      var el = old[id];
+      if (!anim) { el.remove(); return; }
+      el.inert = true; el.style.opacity = "0";
+      setTimeout(function () { el.remove(); }, PICK_MOVE);
+    });
+    // the card now on top at its own height, from the height the deck had (the space below follows it); none left, the
+    // deck keeps its height until it folds (nothing below moves before)
+    var top = stack.querySelector(".pick-card[data-top]");
+    stack.style.height = !top && h0 && anim ? h0 + "px" : "";
+    var h1 = top ? top.offsetHeight : 0;
+    Array.prototype.forEach.call(stack.querySelectorAll(".pick-later"), function (el) { if (h1) el.style.height = h1 + "px"; });
+    if (anim && top && h0 && top !== top0) {
+      if (Math.abs(h1 - h0) > 1) {
+        top.style.height = h0 + "px"; void top.offsetHeight; top.style.height = h1 + "px";
+        clearTimeout(top.l2mH); top.l2mH = setTimeout(function () { top.style.height = ""; }, PICK_MOVE + 30);
+      }
+    }
+    // folded (D7): once the last card has flown off; unfolded at once
+    var fold = !list.length;
+    if (fold) {
+      var html = pickDoneHTML();
+      if (done.innerHTML !== html) done.innerHTML = html;
+    }
+    clearTimeout(deck.foldT);
+    if (fold === dk.hidden) return;
+    if (fold && stack.querySelector(".pick-leaving") && anim) { deck.foldT = setTimeout(function () { deckDraw(true); }, PICK_MOVE + 60); return; }
+    pickFold(fold, anim);
+  }
+  function pickDoneHTML() {
+    var nd = pickDays()[0], added = 0, no = 0, later = pickQueue().later.length;
+    ((nd && nd.picks) || []).forEach(function (id) { var s = swipes[id]; if (s && s.v === "add") added++; else if (s && s.v === "no") no++; });
+    return '<span class="pick-done-text"><b>Today\'s picks are done</b> &middot; ' + added + " added &middot; " + no + " not for me" +
+      (later ? " &middot; " + later + " for later" : "") + '</span><button type="button" class="app-pill" data-pick-show>Show</button>';
+  }
+  // the deck folding to its line, or opening from it: the height on the abstracts' curve, the one fading out as the
+  // other fades in over it
+  function pickFold(fold, anim) {
+    var w = deck.wrap, dk = w.querySelector("#picks-deck"), done = w.querySelector("#picks-done");
+    var going = fold ? dk : done, coming = fold ? done : dk;
+    clearTimeout(w.l2mFold);
+    w.classList.remove("pick-folding"); w.style.height = "";
+    [dk, done].forEach(function (el) { el.classList.remove("pick-going"); el.style.opacity = ""; el.style.transition = ""; });
+    if (!anim) { going.hidden = true; coming.hidden = false; w.querySelector(".pick-stack").style.height = ""; return; }
+    var h0 = w.offsetHeight;
+    coming.hidden = false;
+    going.classList.add("pick-going");                // (out of the flow, fading where it was)
+    coming.style.transition = "none"; coming.style.opacity = "0";
+    var h1 = w.offsetHeight;
+    w.style.height = h0 + "px";
+    void w.offsetHeight;
+    w.classList.add("pick-folding");
+    w.style.height = h1 + "px";
+    coming.style.transition = ""; coming.style.opacity = "";
+    going.style.opacity = "0";
+    w.l2mFold = setTimeout(function () {
+      going.hidden = true; going.classList.remove("pick-going"); going.style.opacity = "";
+      w.classList.remove("pick-folding"); w.style.height = "";
+      if (fold) w.querySelector(".pick-stack").style.height = "";
+    }, PICK_MOVE + 20);
+  }
+  // D3: the whole abstract opened in place (and closed), the card's height sliding as Explore's abstracts do
+  function pickAbstract(card) {
+    var h0 = card.offsetHeight, open = !card.classList.contains("pick-open");
+    card.classList.toggle("pick-open", open);
+    if (pickReduced()) return;
+    var h1 = card.offsetHeight;
+    if (Math.abs(h1 - h0) < 1) return;
+    card.style.height = h0 + "px"; void card.offsetHeight; card.style.height = h1 + "px";
+    clearTimeout(card.l2mH); card.l2mH = setTimeout(function () { card.style.height = ""; }, PICK_MOVE + 30);
+  }
+  // D4: a decision on the top card. Right: added to the library as Explore's + adds it; left: not for me; later: to the
+  // back of the queue. The card flies off that way (or drops back), and the message offers Undo (D6)
+  function pickDecide(v) {
+    var w = deck.wrap, el = w && w.querySelector(".pick-card[data-top]");
+    if (!el || (v === "add" && !pickCanAdd())) return;
+    var id = el.getAttribute("data-id"), c = deckList().filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    var prev = swipes[id] ? Object.assign({}, swipes[id]) : null, snap = {mode: deck.mode, done: Object.assign({}, deck.done)};
+    setSwipe(id, {v: v, at: new Date().toISOString(), day: c.day});
+    if (deck.mode) deck.done[id] = 1;
+    deck.front = null;
+    if (v === "add") {
+      var k = arxivKey(id), inLib = ((lib && lib.papers) || []).some(function (x) { return keyOf(x) === k && x.status !== "failed"; });
+      if (!inLib && !pending()[k]) convert([id], {quiet: true});
+    }
+    var tf = pickFly(el, v);
+    deckDraw(true);
+    var text = v === "add" ? "Added &middot; it stays in your library" : v === "no" ? "Not for me" : "Later";
+    toastAct(text, "Undo", function () { pickUndo(id, prev, snap, tf); }, 5000);
+    var ub = document.querySelector("#app-toast [data-act-go]");
+    if (ub) ub.setAttribute("data-pick-undo", "");
+  }
+  function pickFly(el, v) {
+    var stack = el.parentNode, r = stack.getBoundingClientRect(), pane = el.closest(".app-pane");
+    var pr = pane ? pane.getBoundingClientRect() : {left: 0, right: window.innerWidth}, h = el.offsetHeight, tf;
+    deck.leftH = h;
+    if (v === "later") { tf = "translateY(" + 2 * PICK_EDGE + "px) scale(0.92)"; el.classList.add("pick-later"); }   // (sinks to the back)
+    else {
+      var x = v === "add" ? pr.right - r.left + 0.3 * h + 16 : pr.left - r.right - 0.3 * h - 16;
+      tf = "translateX(" + Math.round(x) + "px) rotate(" + (v === "add" ? 14 : -14) + "deg)";
+      var st = el.querySelector('[data-stamp="' + v + '"]');
+      if (st) st.style.opacity = "1";
+    }
+    el.style.height = h + "px";
+    el.classList.remove("pick-dragging");
+    el.classList.add("pick-leaving");
+    el.removeAttribute("data-top"); el.inert = true;
+    void el.offsetWidth;
+    el.style.transform = tf;
+    if (v === "later") el.style.opacity = "0";
+    setTimeout(function () { el.remove(); }, pickReduced() ? 0 : PICK_MOVE + 40);
+    return tf;
+  }
+  function pickUndo(id, prev, snap, tf) {
+    setSwipe(id, prev);
+    deck.mode = snap.mode; deck.done = snap.done;
+    deck.front = id;
+    deck.back = {id: id, tf: tf};
+    if (deck.wrap) {
+      var gone = deck.wrap.querySelector('.pick-card.pick-leaving[data-id="' + id + '"]');
+      if (gone) gone.remove();
+      deckDraw(true);
+    }
+  }
+  // D5: the top card follows a sideways drag (a slight tilt; "Add" or "Not for me" coming up with the distance); let go
+  // past 30% of its width, or flung, it flies off that way, else it springs back. Up and down the page scrolls; the
+  // tabs' swipe never starts on it (main's touchstart)
+  function pickDragStart(e) {
+    var top = deck.wrap && deck.wrap.querySelector(".pick-card[data-top]");
+    if (!top || !top.contains(e.target) || deck.drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+    deck.drag = {el: top, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dx: 0, vx: 0, lx: e.clientX, lt: performance.now()};
+  }
+  window.addEventListener("pointermove", function (e) {
+    var d = deck.drag;
+    if (!d || e.pointerId !== d.id) return;
+    var dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) <= 1.2 * Math.abs(dy)) { deck.drag = null; return; }   // up or down: the page's
+      d.on = true;
+      sw = null; pull = null; mousePull = null;       // (not the tabs' swipe, nor a pull to refresh)
+      d.x += dx > 0 ? 8 : -8; dx = e.clientX - d.x;   // (from where it was: no jump as it starts)
+      d.el.classList.add("pick-dragging");
+      d.w = d.el.offsetWidth;
+      try { d.el.setPointerCapture(e.pointerId); } catch (er) {}
+    }
+    var now = performance.now();
+    if (now > d.lt) { d.vx = 0.6 * d.vx + 0.4 * (e.clientX - d.lx) / (now - d.lt); d.lx = e.clientX; d.lt = now; }
+    d.dx = dx;
+    var x = dx > 0 && !pickCanAdd() ? dx * 0.25 : dx;  // D11: nothing to add, it only gives a little
+    d.el.style.transform = "translateX(" + x + "px) rotate(" + Math.max(-12, Math.min(12, x * 0.04)) + "deg)";
+    var f = 0.3 * d.w, sa = d.el.querySelector('[data-stamp="add"]'), sn = d.el.querySelector('[data-stamp="no"]');
+    if (sa) sa.style.opacity = pickCanAdd() ? String(Math.max(0, Math.min(1, x / f))) : "0";
+    if (sn) sn.style.opacity = String(Math.max(0, Math.min(1, -x / f)));
+  });
+  function pickDragEnd(e) {
+    var d = deck.drag;
+    if (!d || e.pointerId !== d.id) return;
+    deck.drag = null;
+    if (!d.on) return;
+    eatClick();                                        // (the click it ends in: not a tap on the card)
+    var dir = 0;
+    if (e.type === "pointerup" && (Math.abs(d.dx) > 0.3 * d.w || (Math.abs(d.vx) > 0.5 && Math.abs(d.dx) > 30 && d.vx * d.dx > 0))) dir = d.dx > 0 ? 1 : -1;
+    if (dir > 0 && !pickCanAdd()) dir = 0;
+    if (dir) { pickDecide(dir > 0 ? "add" : "no"); return; }
+    d.el.classList.remove("pick-dragging");             // back where it was, the stamps fading
+    d.el.style.transform = "";
+    Array.prototype.forEach.call(d.el.querySelectorAll(".pick-stamp"), function (s) { s.style.opacity = ""; });
+  }
+  window.addEventListener("pointerup", pickDragEnd);
+  window.addEventListener("pointercancel", pickDragEnd);
+  // D8: the Explore tab's count of undecided cards (none at zero)
+  function picksBadge() {
+    var tab = shell && shell.querySelector('.app-tabs [data-go="new"]');
+    if (!tab) return;
+    var n = pickCards().length ? pickQueue().und.length : 0, b = tab.querySelector(".picks-badge");
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("span"); b.className = "picks-badge"; tab.appendChild(b); }
+    if (b.textContent !== String(n)) b.textContent = String(n);
+    b.setAttribute("aria-label", n + (n === 1 ? " pick" : " picks") + " to look at");
+  }
+  // the decisions: kept here at once, written to the library a moment later (all those made meanwhile in one write)
+  function setSwipe(id, e) {
+    if (e) swipes[id] = e; else delete swipes[id];
+    swipeOps[id] = {e: e || null, t: e ? Date.parse(e.at) : Date.now()};
+    store("pickSwipes", swipes);
+    store("pickOps", swipeOps);
+    picksBadge();
+    clearTimeout(swipesTimer);
+    swipesTimer = setTimeout(pushSwipes, 1500);
+  }
+  function applyOps(data, ops) {                     // ours over theirs, paper by paper; a later change of theirs stands
+    Object.keys(ops).forEach(function (id) {
+      var o = ops[id], r = data[id];
+      if (r && (Date.parse(r.at) || 0) > o.t) return;
+      if (o.e) data[id] = o.e; else delete data[id];
+    });
+    return data;
+  }
+  function readSwipes() {
+    return src.readWithSha("swipes.json").then(function (r) { return {data: r.data || {}, sha: r.sha}; },
+      function (e) { if (/not found/.test(e.message)) return {data: {}, sha: null}; throw e; });
+  }
+  function pushSwipes(keepalive, again) {
+    if (!src || !src.putJSON || !src.readWithSha || swipesBusy) return;
+    var ids = Object.keys(swipeOps);
+    if (!ids.length) return;
+    swipesBusy = true;
+    var ops = Object.assign({}, swipeOps);
+    readSwipes().then(function (r) {
+      var data = applyOps(r.data, ops), n = {};
+      ids.forEach(function (id) { var v = ops[id].e ? ops[id].e.v : "undo"; n[v] = (n[v] || 0) + 1; });
+      var what = Object.keys(n).map(function (v) { return n[v] + " " + v; }).join(", ");
+      return src.putJSON("swipes.json", data, r.sha, "Picks: " + what, keepalive).then(function () {
+        ids.forEach(function (id) { if (swipeOps[id] === ops[id]) delete swipeOps[id]; });   // (unless changed again meanwhile)
+        store("pickOps", swipeOps);
+        swipesBusy = false;
+        pickTakeIn(data);
+        if (Object.keys(swipeOps).length) { clearTimeout(swipesTimer); swipesTimer = setTimeout(pushSwipes, 1500); }
+      });
+    }).catch(function () {
+      // someone else wrote it meanwhile (or offline): read again and write once more; then only after a while
+      swipesBusy = false;
+      clearTimeout(swipesTimer);
+      swipesTimer = setTimeout(function () { pushSwipes(false, true); }, again ? 20000 : 800);
+    });
+  }
+  function pickTakeIn(remote) {                      // the file as read, with what is still to be written on top
+    var next = applyOps(Object.assign({}, remote), swipeOps);
+    if (JSON.stringify(next) === JSON.stringify(swipes)) return;
+    swipes = next;
+    store("pickSwipes", swipes);
+    picksBadge();
+    if (deck.wrap && deck.wrap.isConnected && !deck.drag) deckDraw(true);
+  }
+  function pullSwipes() {                            // the other devices' decisions (with the lists, at most once a minute)
+    if (!src || !src.readWithSha || !src.putJSON || swipesBusy || Date.now() - swipesPulled < 60000) return;
+    swipesPulled = Date.now();
+    readSwipes().then(function (r) { if (!swipesBusy) pickTakeIn(r.data); if (Object.keys(swipeOps).length) pushSwipes(); }, function () {});
+  }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") pushSwipes(true); });
   var newStale = false, newIdle = 0;
   function renderNewSoon() {
+    picksBadge();
     newStale = true;
     if (newIdle) return;
     var run = function () { newIdle = 0; if (newStale && isPage(current) && shell) renderNew(); };
@@ -2588,7 +3090,7 @@
     feedSeen();
     var days = order.slice(0, shown).map(function (d) {
       var label = new Date(d + "T12:00:00Z").toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long"});
-      return '<p class="app-day" data-k="d:' + esc(d) + '">' + esc(label) + '</p><ol class="l2m-library app-feed">' + byDay[d].map(function (i) {
+      return '<p class="app-day" data-k="d:' + esc(d) + '">' + esc(label) + '</p><ol class="l2m-library app-feed">' + fitSorted(byDay[d]).map(function (i) {
         var k = arxivKey(i.id), got = have[k] && have[k].status === "ok", act;
         var Ic = theme.icons || {};
         if (got) act = '<a class="bar-btn app-act" href="?p=' + encodeURIComponent(k) + '" data-p="' + esc(k) + '" aria-label="Open">' + (Ic.open || "&rsaquo;") + "</a>";
@@ -2597,8 +3099,8 @@
         else act = '<a class="bar-btn app-act" href="https://arxiv.org/abs/' + esc(i.id) + '" target="_blank" rel="noopener" aria-label="On arXiv">' + (Ic.external || "&nearr;") + "</a>";
         var t = i.titleHtml || esc(i.title);
         return '<li class="app-paper" data-k="p:' + esc(k) + '"><div class="app-paper-head"><div class="app-paper-text">' +
-          '<span class="lib-title app-abs-title">' + t + "</span>" +
-          authorsSpan(i.authors) + '<span class="lib-meta">' +
+          '<span class="lib-title app-abs-title">' + fitTag(i.id) + t + "</span>" +
+          fitAuthors(i.authors) + fitMark(i.id) + '<span class="lib-meta">' +
           (i.type === "cross" ? "cross-list from " : "") + esc(i.category) + " &middot; " +          // the category, then the links
           '<a class="app-ext" href="https://arxiv.org/abs/' + encodeURIComponent(i.id).replace(/%2F/g, "/") + '" target="_blank" rel="noopener" aria-label="' + esc(i.id) + ' on arXiv">' + esc(i.id) + "</a>" +
           inspireLink(i.id, [i.category]) + ((have[k] || p[k]) && folderOf(k) ? ' &middot; in <span class="app-in">' + esc(folders[folderOf(k)].name) + "</span>" : "") + "</span></div>" +
@@ -2624,9 +3126,11 @@
     var rb = shell && shell.querySelector("#app-refresh");          // (the bar's refresh: turning while arXiv is checked)
     if (rb) { refreshTurning(rb, !!feedCheck);
               rb.setAttribute("aria-label", feedCheck ? "Checking arXiv" : "Check arXiv for new papers"); }
-    box.innerHTML = '<div class="app-feedbar"><p class="app-note app-small">' + meta + "</p></div>" +
+    picksKeep(box, '<div class="app-feedbar"><p class="app-note app-small">' + meta + "</p></div>" +
       (feedCheck ? '<div class="app-progress indet app-feed-progress" role="progressbar" aria-label="Checking arXiv"><span></span></div>' : "") +
-      (days || '<p class="app-note">' + (feed ? "No new papers in the last few days." : "The new papers have not been fetched yet.") + "</p>") + older;
+      (days ? fitSortHTML() + days : '<p class="app-note">' + (feed ? "No new papers in the last few days." : "The new papers have not been fetched yet.") + "</p>") + older);
+    picksMount(box);                       // the deck on top (D1), kept as it was across redraws
+    fitSortWire(box);
     var ob = box.querySelector("#feed-older");
     if (ob) ob.addEventListener("click", function () {
       if (order.length > shown) { daysShown = shown + 1; renderNew(); return; }
@@ -2721,6 +3225,7 @@
       if (changed) newVersions();
       checkApp();
       feedDue();
+      picksDue();
       return pullReading().then(function () { if ((changed || listState() !== order) && isPage(current)) refresh(); });
     }, function () { checkApp(); });
   }
@@ -2780,6 +3285,7 @@
             clearInterval(feedCheck.timer);
             var n = adoptFeed(f);
             feedCheck = null;
+            picksDue();
             if (isPage(current)) renderNew();
             toast(n ? n + (n === 1 ? " new paper." : " new papers.") : "No new papers since the last check.");
           } else if (++feedCheck.tries > 30) {
@@ -2808,6 +3314,30 @@
     if (newest) daysShown += Object.keys(added).length;
     feed = f; feedMath();
     return n;
+  }
+  // D12: feed.json has a day newer than picks.json's newest: GitHub asked to make its picks (at most once in 45
+  // minutes, a stamp kept on the device); picks.json watched for until it comes, then the lists read afresh (as after a
+  // feed check). (With the lists' every refresh: the other devices' decisions, swipes.json)
+  var picksWatching = null;
+  function picksDue() {
+    pullSwipes();
+    if (!picks || !feed || !src || !src.run || navigator.onLine === false) return;
+    var fNew = (feed.items || []).reduce(function (m, i) { return i.announced > m ? i.announced : m; }, "");
+    var pNew = (picks.days || []).reduce(function (m, d) { return d.day > m ? d.day : m; }, "");
+    if (!fNew || !pNew || fNew <= pNew || Date.now() - (+store("picksRun") || 0) < 45 * 60000) return;
+    store("picksRun", Date.now());
+    var was = picks.updated;
+    src.run("picks.yml", {}).then(function () {
+      var tries = 0;
+      clearInterval(picksWatching);
+      picksWatching = setInterval(function () {
+        getJSON("picks.json", false).then(function (p) {
+          var got = p && p.updated !== was;
+          if (got || ++tries > 30) { clearInterval(picksWatching); picksWatching = null; }
+          if (got) refreshNow();
+        }, function () { if (++tries > 30) { clearInterval(picksWatching); picksWatching = null; } });
+      }, 30000);
+    }, function () {});
   }
 
   function showConnect() {
@@ -3126,6 +3656,7 @@
     if (!t || !isPage(current) || panelOpen || e.touches.length !== 1) { sw = null; return; }
     var chipsRow = e.target.closest && e.target.closest(".lib-folders");
     if (chipsRow && chipsRow.scrollWidth > chipsRow.clientWidth + 2) { sw = null; return; }   // (the chips scroll)
+    if (e.target.closest && e.target.closest(".pick-card[data-top]")) { sw = null; return; }   // (a pick's card: dragged itself, D5)
     sw = {x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dir: null, track: t,
           i: Math.max(0, ORDER.indexOf(current)), w: main.clientWidth};
   }, {passive: true});
@@ -3290,12 +3821,14 @@
   // ---------------------------------------------------------------- start
   // The lists come at once from the copies kept on this device; the fresh ones follow from the network, and
   // the lists are drawn again only if they changed. With nothing kept yet, stand-ins show while they come.
-  var LISTS = ["library.json", "feed.json", "config.json"], listText = [null, null, null];
+  // (picks.json and taste.json: the daily picks, D1–D12; either may not exist)
+  var LISTS = ["library.json", "feed.json", "config.json", "picks.json", "taste.json"], listText = [null, null, null, null, null];
   function useLists(t) {
     lib = t[0] ? JSON.parse(t[0]) : {papers: []};
     setTimeout(tellFailures, 800);
     feed = t[1] ? JSON.parse(t[1]) : null;
     config = t[2] ? JSON.parse(t[2]) : null;
+    picksIn(t[3], t[4]);
     listText = t;
   }
   function savedLists() {
@@ -3396,6 +3929,7 @@
         if (feed && oldFeed) { var f = feed; feed = oldFeed; adoptFeed(f); }
       }
       feedDue();
+      picksDue();
       return pullReading().then(function () {
         if ((changed || listState() !== order) && isPage(current)) refresh();
       });
