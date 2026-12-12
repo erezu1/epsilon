@@ -11,4 +11,15 @@
             android:targetPackage="io.github.erezu1.epsilon"
             android:targetClass="io.github.erezu1.epsilon.CheckPicksActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="morning_time"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_time"
+        android:shortcutShortLabel="@string/shortcut_time_short"
+        android:shortcutLongLabel="@string/shortcut_time_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.erezu1.epsilon"
+            android:targetClass="io.github.erezu1.epsilon.MorningTimeActivity" />
+    </shortcut>
 </shortcuts>

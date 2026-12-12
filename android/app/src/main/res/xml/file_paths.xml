@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the downloaded update (Updates.download), and nothing else -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

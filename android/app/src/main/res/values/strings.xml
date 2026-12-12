@@ -11,4 +11,20 @@
     <string name="notif_ask_ok">Continue</string>
     <string name="notif_ask_no">Not now</string>
     <string name="no_app_for_link">No app can open this link.</string>
+    <string name="shortcut_time_short">Morning time</string>
+    <string name="shortcut_time_long">Morning time</string>
+    <string name="morning_set">Morning check at %1$s</string>
+    <string name="channel_updates">App updates</string>
+    <string name="channel_updates_desc">A note when a new version of Epsilon is ready to install.</string>
+    <string name="update_ready">Epsilon %1$s is ready to install</string>
+    <string name="update_tap">Tap to download and install it.</string>
+    <string name="update_dialog">Epsilon %1$s is ready. Install now?</string>
+    <string name="update_install">Install now</string>
+    <string name="update_later">Later</string>
+    <string name="update_none">Epsilon is up to date.</string>
+    <string name="update_downloading">Downloading Epsilon %1$s…</string>
+    <string name="update_failed">The update failed: %1$s</string>
+    <string name="update_leave_title">Allow updates</string>
+    <string name="update_leave_text">To install its updates, Epsilon needs permission to install apps: turn on \"Allow from this source\", then come back.</string>
+    <string name="update_not_allowed">Without that permission, the update can\'t be installed.</string>
 </resources>

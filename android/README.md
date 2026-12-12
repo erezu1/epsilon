@@ -14,18 +14,29 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   page load (and when the app is left) the app copies repo and token into its own encrypted storage
   (EncryptedSharedPreferences), for the morning check. The WebView's storage is not Chrome's: connect the
   library once inside the app (Settings, as on the web). "Forget the token" there forgets it here too.
-- **The morning notification**: at 08:30 (WorkManager, inexact) the app reads `picks.json` and `swipes.json`
+- **The morning notification**: at 08:30, or the time chosen (WorkManager, inexact) the app reads `picks.json` and `swipes.json`
   from the library repo (GitHub's contents API, raw). When the newest day is newer than the last one it told
   about, and some of its picks have no swipe yet, it posts "N picks for you", the first pick's title as the
   text, and up to five titles when expanded (TeX in titles turned into plain text: AdS$_3$ as AdS₃). Tapping it
   opens Explore, where the picks' deck is. While picks.json has no new day yet, it tries again every 30 minutes
-  until 12:00, then waits for the next 08:30 (weekends simply find nothing new). Without a network it waits
+  until 3 h 30 min after the morning time (08:30 -> 12:00; never past midnight), then waits for the next morning
+  (weekends simply find nothing new). Without a network it waits
   for one. Channel: "Daily picks". The schedule survives reboots (WorkManager) and updates of the app.
-- **"Check picks now"**: long-press the app's icon for this shortcut. It checks at once and always says what it
+- **"Morning time"**: long-press the app's icon for this shortcut: the system's time picker on the time now
+  chosen (08:30 at first); Set moves the next check to that time ("Morning check at 7:45").
+- **"Check picks now"**: the other shortcut there. It checks at once and always says what it
   found (the picks, "No picks left to decide", or what went wrong), without waiting for 08:30.
 - On first launch (Android 13 and later) it asks to allow notifications, with one sentence on why.
+- **Updates**: the app looks at this repo's public releases (GitHub's API, no token) in the morning run (at most
+  once in 20 hours) and at launch (when the last look is over 12 hours old); failures are silent. A release tagged
+  `android-<versionCode>` with an `.apk` asset and a higher versionCode than the app's is an update: a notification
+  on the "App updates" channel ("Epsilon 1.2 is ready to install"; once per version, again after 7 days if still
+  not installed) and, at launch, a dialog once per version. Installing downloads the APK into the app's cache
+  (older downloads deleted), with a progress dialog, and hands it to Android's installer. The first time, Android
+  asks to allow Epsilon to install apps. An update must be signed with the same key (below).
 
-The worker's logic (`Picks.kt`, `Plan.kt`) has no Android in it and is covered by plain unit tests.
+The worker's logic (`Picks.kt`, `Plan.kt`) and the release parsing (`Releases.kt`) have no Android in them and are
+covered by plain unit tests.
 
 ## Building
 
@@ -52,6 +63,21 @@ The release key is **not** in the repo: it lives in `~/.epsilon-android/`:
 `app/build.gradle.kts` reads them from there; without them the release APK is built unsigned. Keep a copy of
 both files somewhere safe: an update must be signed with the same key, or Android refuses it (the app would have
 to be uninstalled first, losing its WebView storage, so the library would need connecting again).
+
+## Releasing a new version
+
+1. In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (e.g. 3 and "1.2").
+2. Build and check it:
+   ```sh
+   ./gradlew assembleRelease testReleaseUnitTest
+   mkdir -p release && cp app/build/outputs/apk/release/app-release.apk release/epsilon-1.2.apk   # (release/ is not committed)
+   ```
+3. Publish it as a release of erezu1/epsilon, the tag `android-<versionCode>`, one asset `epsilon-<versionName>.apk`:
+   ```sh
+   gh release create android-3 android/release/epsilon-1.2.apk --repo erezu1/epsilon \
+     --title "Epsilon for Android 1.2" --notes "What changed, in a line or two."
+   ```
+   (run from the repo's root; the phones see it at their next morning run or launch.)
 
 ## Installing on the phone
 

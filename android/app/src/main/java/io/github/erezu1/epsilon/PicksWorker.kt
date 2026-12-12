@@ -16,23 +16,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Duration
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
  * The morning check: reads picks.json and swipes.json from the library repo, and when the newest day is newer than
  * the last one told about, posts "N picks for you" for its picks without a swipe. Then schedules the next run
- * (see [Plan]): itself again in 30 minutes while no new day has come (until 12:00), else the next 08:30.
+ * (see [Plan]): itself again in 30 minutes while no new day has come (until 3 h 30 min after the morning time), else
+ * the next morning. The morning run also looks for a new version of the app (see [Updates]).
  */
 class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val manual = inputData.getBoolean(KEY_MANUAL, false)
+        val morning = morningTime(ctx)
+        if (!manual) Updates.checkIfDue(ctx, Updates.WORKER_EVERY_MS)?.let { Updates.notifyIfDue(ctx, it) }   // (silent; once in 20 h)
         val conn = Library.load(ctx)
         if (conn == null) {
             if (manual) Notify.message(ctx, "No library yet", "Open Epsilon and connect your library in Settings; the picks come from it.")
-            else schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+            else schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morning))
             return@withContext Result.success()
         }
         val picks: GitHub.Reply
@@ -70,7 +74,7 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Notify.message(ctx, "No picks yet", "picks.json has no days yet.")
         }
         Log.i(TAG, "picks: newest ${day?.day}, ${day?.count} undecided, last told $last, new $isNew, manual $manual")
-        if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew))
+        if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew, morning))
         Result.success()
     }
 
@@ -81,14 +85,14 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             return Result.success()
         }
         if (runAttemptCount < MAX_ATTEMPTS) return Result.retry()
-        schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+        schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morningTime(ctx)))
         return Result.success()
     }
 
     /** Nothing to do until tomorrow (no picks.json, the token refused). */
     private fun done(ctx: Context, manual: Boolean, title: String, text: String): Result {
         if (manual) Notify.message(ctx, title, text)
-        else schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+        else schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morningTime(ctx)))
         return Result.success()
     }
 
@@ -99,6 +103,7 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         const val KEY_MANUAL = "manual"
         const val STATE = "state"
         const val KEY_LAST_DAY = "lastDay"
+        private const val KEY_MORNING = "morningMinutes"
         private const val MAX_ATTEMPTS = 6
 
         private fun request(delay: Duration, manual: Boolean) = OneTimeWorkRequestBuilder<PicksWorker>()
@@ -115,10 +120,25 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 DAILY, ExistingWorkPolicy.APPEND_OR_REPLACE, request(Duration.between(ZonedDateTime.now(), at), false))
         }
 
-        /** At launch, after an update or a reboot: the next 08:30, unless a run is already waiting. */
-        fun ensureScheduled(ctx: Context) {
+        /** The morning time chosen ("Morning time" shortcut), 08:30 until then. */
+        fun morningTime(ctx: Context): LocalTime {
+            val m = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE).getInt(KEY_MORNING, -1)
+            return if (m in 0 until 24 * 60) LocalTime.of(m / 60, m % 60) else Plan.DEFAULT_MORNING
+        }
+
+        /** A new morning time: kept, and the daily run moved to its next occurrence (the waiting one replaced). */
+        fun setMorningTime(ctx: Context, t: LocalTime) {
+            ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit { putInt(KEY_MORNING, t.hour * 60 + t.minute) }
+            val now = ZonedDateTime.now()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
-                DAILY, ExistingWorkPolicy.KEEP, request(Duration.between(ZonedDateTime.now(), Plan.nextMorning(ZonedDateTime.now())), false))
+                DAILY, ExistingWorkPolicy.REPLACE, request(Duration.between(now, Plan.nextMorning(now, t)), false))
+        }
+
+        /** At launch, after an update or a reboot: the next morning, unless a run is already waiting. */
+        fun ensureScheduled(ctx: Context) {
+            val now = ZonedDateTime.now()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                DAILY, ExistingWorkPolicy.KEEP, request(Duration.between(now, Plan.nextMorning(now, morningTime(ctx))), false))
         }
 
         /** "Check picks now": one run at once, telling what it found even when nothing is new. */

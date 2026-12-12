@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
         if (!restored) web.loadUrl(if (intent?.getBooleanExtra(EXTRA_EXPLORE, false) == true) EXPLORE else BASE)
         else back.isEnabled = web.canGoBack()
         maybeAskNotifications()
+        Updates.onLaunch(this)                           // (a new version from GitHub: asked once per version)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -6,6 +6,7 @@ class EpsilonApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notify.createChannel(this)
+        Updates.createChannel(this)
         PicksWorker.ensureScheduled(this)
     }
 }

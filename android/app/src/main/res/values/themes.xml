@@ -6,4 +6,12 @@
         <item name="android:colorBackground">@color/page_bg</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
+    <!-- the shortcuts' and the update's dialogs, alone over what is on screen, in the system's own style -->
+    <style name="Theme.Epsilon.Dialogs" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

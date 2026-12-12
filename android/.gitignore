@@ -5,6 +5,7 @@ build/
 app/build/
 local.properties
 *.apk
+release/
 *.aab
 *.idsig
 .idea/
