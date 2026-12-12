@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="check_picks"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_check"
+        android:shortcutShortLabel="@string/shortcut_check_short"
+        android:shortcutLongLabel="@string/shortcut_check_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.erezu1.epsilon"
+            android:targetClass="io.github.erezu1.epsilon.CheckPicksActivity" />
+    </shortcut>
+</shortcuts>

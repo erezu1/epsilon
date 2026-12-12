@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- light: the WebView reports prefers-color-scheme: light (targetSdk 33+ follows the theme's isLightTheme) -->
+    <style name="Theme.Epsilon" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page_bg</item>
+        <item name="android:colorBackground">@color/page_bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>

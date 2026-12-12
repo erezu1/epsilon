@@ -1,0 +1,129 @@
+package io.github.erezu1.epsilon
+
+import android.content.Context
+import android.util.Log
+import androidx.core.content.edit
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.Duration
+import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
+
+/**
+ * The morning check: reads picks.json and swipes.json from the library repo, and when the newest day is newer than
+ * the last one told about, posts "N picks for you" for its picks without a swipe. Then schedules the next run
+ * (see [Plan]): itself again in 30 minutes while no new day has come (until 12:00), else the next 08:30.
+ */
+class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val ctx = applicationContext
+        val manual = inputData.getBoolean(KEY_MANUAL, false)
+        val conn = Library.load(ctx)
+        if (conn == null) {
+            if (manual) Notify.message(ctx, "No library yet", "Open Epsilon and connect your library in Settings; the picks come from it.")
+            else schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+            return@withContext Result.success()
+        }
+        val picks: GitHub.Reply
+        val swipes: GitHub.Reply
+        try {
+            picks = GitHub.raw(conn, "picks.json")
+            swipes = if (picks.code == 200) GitHub.raw(conn, "swipes.json") else GitHub.Reply(404, null)
+        } catch (e: IOException) {
+            Log.w(TAG, "picks: network", e)
+            return@withContext again(ctx, manual, "Could not reach GitHub (${e.javaClass.simpleName}).")
+        }
+        when {
+            picks.code == 200 && (swipes.code == 200 || swipes.code == 404) -> {}
+            picks.code == 404 -> return@withContext done(ctx, manual, "No picks yet", "The library has no picks.json yet.")
+            // (a 403 is read as the token's: GitHub's rate limit is far off at a few calls a day)
+            picks.code == 401 || picks.code == 403 ->
+                return@withContext done(ctx, manual, "GitHub did not accept the token",
+                    "Connect the library again in Epsilon's Settings (error ${picks.code}).")
+            else -> return@withContext again(ctx, manual, "GitHub answered ${if (picks.code != 200) picks.code else swipes.code}.")
+        }
+        val day = try {
+            Picks.newest(picks.body.orEmpty(), if (swipes.code == 200) swipes.body else null)
+        } catch (e: Exception) {
+            Log.w(TAG, "picks: unreadable", e)
+            return@withContext done(ctx, manual, "Picks unreadable", "picks.json could not be read: ${e.message}")
+        }
+        val state = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
+        val last = state.getString(KEY_LAST_DAY, "").orEmpty()
+        val isNew = day != null && day.day > last
+        if (day != null && (isNew || manual)) {
+            if (day.count > 0) Notify.picks(ctx, day)
+            else if (manual) Notify.message(ctx, "No picks left to decide", "All of ${day.day}'s picks have a swipe.")
+            if (isNew) state.edit { putString(KEY_LAST_DAY, day.day) }
+        } else if (manual) {
+            Notify.message(ctx, "No picks yet", "picks.json has no days yet.")
+        }
+        Log.i(TAG, "picks: newest ${day?.day}, ${day?.count} undecided, last told $last, new $isNew, manual $manual")
+        if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew))
+        Result.success()
+    }
+
+    /** A failure worth trying again soon (no answer, GitHub's 5xx): WorkManager's backoff, a few times. */
+    private fun again(ctx: Context, manual: Boolean, why: String): Result {
+        if (manual) {
+            Notify.message(ctx, "Could not check the picks", why)
+            return Result.success()
+        }
+        if (runAttemptCount < MAX_ATTEMPTS) return Result.retry()
+        schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+        return Result.success()
+    }
+
+    /** Nothing to do until tomorrow (no picks.json, the token refused). */
+    private fun done(ctx: Context, manual: Boolean, title: String, text: String): Result {
+        if (manual) Notify.message(ctx, title, text)
+        else schedule(ctx, Plan.nextMorning(ZonedDateTime.now()))
+        return Result.success()
+    }
+
+    companion object {
+        private const val TAG = "Epsilon"
+        const val DAILY = "picks-daily"
+        const val NOW = "picks-now"
+        const val KEY_MANUAL = "manual"
+        const val STATE = "state"
+        const val KEY_LAST_DAY = "lastDay"
+        private const val MAX_ATTEMPTS = 6
+
+        private fun request(delay: Duration, manual: Boolean) = OneTimeWorkRequestBuilder<PicksWorker>()
+            .setInitialDelay(if (delay.isNegative) Duration.ZERO else delay)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
+            .setInputData(workDataOf(KEY_MANUAL to manual))
+            .addTag("picks")
+            .build()
+
+        /** The next run, after the one now running (appended to its chain: the running one is not cancelled). */
+        fun schedule(ctx: Context, at: ZonedDateTime) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                DAILY, ExistingWorkPolicy.APPEND_OR_REPLACE, request(Duration.between(ZonedDateTime.now(), at), false))
+        }
+
+        /** At launch, after an update or a reboot: the next 08:30, unless a run is already waiting. */
+        fun ensureScheduled(ctx: Context) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                DAILY, ExistingWorkPolicy.KEEP, request(Duration.between(ZonedDateTime.now(), Plan.nextMorning(ZonedDateTime.now())), false))
+        }
+
+        /** "Check picks now": one run at once, telling what it found even when nothing is new. */
+        fun checkNow(ctx: Context) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request(Duration.ZERO, true))
+        }
+    }
+}

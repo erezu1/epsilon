@@ -1,0 +1,216 @@
+package io.github.erezu1.epsilon
+
+import org.json.JSONObject
+import java.text.Normalizer
+
+/** One day of picks as the morning note tells it: the picks with no swipe yet, best first, and their titles. */
+data class DayPicks(val day: String, val undecided: List<String>, val titles: List<String>) {
+    val count: Int get() = undecided.size
+    val heading: String get() = if (count == 1) "1 pick for you" else "$count picks for you"
+}
+
+/**
+ * picks.json and swipes.json read as docs/picks-design.md describes them (no Android in here, so the
+ * plain unit tests run it as the worker does).
+ */
+object Picks {
+
+    /** The newest day of picks.json, with its picks that have no swipe; null when it has no day. */
+    fun newest(picksJson: String, swipesJson: String?): DayPicks? {
+        val days = JSONObject(picksJson).optJSONArray("days") ?: return null
+        var best: JSONObject? = null                     // newest first by design; the latest date wins anyway
+        for (i in 0 until days.length()) {
+            val d = days.optJSONObject(i) ?: continue
+            val day = d.optString("day")
+            if (day.isNotEmpty() && (best == null || day > best.optString("day"))) best = d
+        }
+        best ?: return null
+        val swiped = swipedIds(swipesJson)
+        val picks = best.optJSONArray("picks")
+        val items = best.optJSONObject("items")
+        val undecided = ArrayList<String>()
+        if (picks != null) for (i in 0 until picks.length()) {
+            val id = picks.optString(i)
+            if (id.isNotEmpty() && id !in swiped && id !in undecided) undecided.add(id)
+        }
+        val titles = undecided.map { id ->
+            plainTitle(items?.optJSONObject(id)?.optString("title").orEmpty()).ifEmpty { "arXiv:$id" }
+        }
+        return DayPicks(best.optString("day"), undecided, titles)
+    }
+
+    /** The ids swipes.json has a decision for (add, no or later); none without the file. */
+    fun swipedIds(swipesJson: String?): Set<String> {
+        if (swipesJson.isNullOrBlank()) return emptySet()
+        val o = JSONObject(swipesJson)
+        val out = HashSet<String>()
+        for (k in o.keys()) if (o.optJSONObject(k)?.has("v") == true) out.add(k)
+        return out
+    }
+
+    // ------------------------------------------------------------------ TeX in a title, as plain text
+
+    /** A title with its TeX ($...$, accents, dashes) turned into plain text, on one line. */
+    fun plainTitle(tex: String): String {
+        val out = StringBuilder()
+        // text and math alternate at each $ (or \( and \)) not escaped
+        val parts = Regex("""(?<!\\)\$\$?|\\\(|\\\)""").split(tex)
+        parts.forEachIndexed { i, s -> out.append(if (i % 2 == 0) TexReader(s, math = false).read() else TexReader(s, math = true).read()) }
+        val flat = out.toString().replace(Regex("""\s+"""), " ").trim()
+        return Normalizer.normalize(flat, Normalizer.Form.NFC)
+    }
+
+    private val GREEK = mapOf(
+        "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ", "epsilon" to "ϵ", "varepsilon" to "ε",
+        "zeta" to "ζ", "eta" to "η", "theta" to "θ", "vartheta" to "ϑ", "iota" to "ι", "kappa" to "κ",
+        "lambda" to "λ", "mu" to "μ", "nu" to "ν", "xi" to "ξ", "pi" to "π", "varpi" to "ϖ", "rho" to "ρ",
+        "varrho" to "ϱ", "sigma" to "σ", "varsigma" to "ς", "tau" to "τ", "upsilon" to "υ", "phi" to "ϕ",
+        "varphi" to "φ", "chi" to "χ", "psi" to "ψ", "omega" to "ω",
+        "Gamma" to "Γ", "Delta" to "Δ", "Theta" to "Θ", "Lambda" to "Λ", "Xi" to "Ξ", "Pi" to "Π",
+        "Sigma" to "Σ", "Upsilon" to "Υ", "Phi" to "Φ", "Psi" to "Ψ", "Omega" to "Ω"
+    )
+    private val SYMBOL = mapOf(
+        "to" to "→", "rightarrow" to "→", "longrightarrow" to "⟶", "leftarrow" to "←", "gets" to "←",
+        "leftrightarrow" to "↔", "Rightarrow" to "⇒", "Leftrightarrow" to "⇔", "mapsto" to "↦",
+        "infty" to "∞", "times" to "×", "cdot" to "·", "pm" to "±", "mp" to "∓", "leq" to "≤", "le" to "≤",
+        "geq" to "≥", "ge" to "≥", "neq" to "≠", "ne" to "≠", "ll" to "≪", "gg" to "≫", "sim" to "∼",
+        "simeq" to "≃", "approx" to "≈", "equiv" to "≡", "cong" to "≅", "propto" to "∝", "partial" to "∂",
+        "nabla" to "∇", "hbar" to "ℏ", "ell" to "ℓ", "in" to "∈", "subset" to "⊂", "cup" to "∪", "cap" to "∩",
+        "otimes" to "⊗", "oplus" to "⊕", "dagger" to "†", "langle" to "⟨", "rangle" to "⟩", "ldots" to "…",
+        "dots" to "…", "cdots" to "⋯", "prime" to "′", "star" to "⋆", "ast" to "∗", "circ" to "∘",
+        "wedge" to "∧", "int" to "∫", "oint" to "∮", "sum" to "∑", "prod" to "∏", "emptyset" to "∅",
+        "Re" to "Re", "Im" to "Im", "vert" to "|", "Vert" to "‖", "|" to "‖", "{" to "{", "}" to "}",
+        "&" to "&", "%" to "%", "_" to "_", "#" to "#", "$" to "$", "," to " ", ";" to " ", ":" to " ",
+        " " to " ", "quad" to " ", "qquad" to " ", "!" to "", "lbrace" to "{", "rbrace" to "}",
+        "textendash" to "–", "textemdash" to "—", "LaTeX" to "LaTeX", "TeX" to "TeX"
+    )
+    private val SIZING = setOf("left", "right", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr",
+        "biggl", "biggr", "displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "rm", "it", "bf",
+        "sf", "cal", "em", "noindent", "relax", "protect")
+    private val FONT = setOf("mathcal", "mathrm", "mathbf", "mathit", "mathsf", "mathtt", "mathfrak", "mathscr",
+        "boldsymbol", "bm", "text", "textrm", "textit", "textbf", "textsf", "texttt", "textsc", "textup", "emph",
+        "mbox", "hbox", "operatorname", "mathnormal", "textnormal", "underline", "mathring")
+    private val ACCENT = mapOf(
+        "bar" to "̄", "overline" to "̄", "tilde" to "̃", "widetilde" to "̃",
+        "hat" to "̂", "widehat" to "̂", "dot" to "̇", "ddot" to "̈", "vec" to "⃗",
+        "check" to "̌", "breve" to "̆", "acute" to "́", "grave" to "̀",
+        // text-mode accents: \'e, \"o, \^a, \`e, \~n, \=a, \.z, \u{g}, \v{c}, \H{o}, \c{c}
+        "'" to "́", "\"" to "̈", "^" to "̂", "`" to "̀", "~" to "̃", "=" to "̄",
+        "." to "̇", "u" to "̆", "v" to "̌", "H" to "̋", "c" to "̧", "r" to "̊"
+    )
+    private val BLACKBOARD = mapOf('R' to "ℝ", 'C' to "ℂ", 'Z' to "ℤ", 'N' to "ℕ", 'Q' to "ℚ", 'P' to "ℙ", 'H' to "ℍ")
+    private val SUP = mapOf(
+        '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴', '5' to '⁵', '6' to '⁶', '7' to '⁷',
+        '8' to '⁸', '9' to '⁹', '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾', 'n' to 'ⁿ',
+        'i' to 'ⁱ', 'a' to 'ᵃ', 'b' to 'ᵇ', 'c' to 'ᶜ', 'd' to 'ᵈ', 'e' to 'ᵉ', 'f' to 'ᶠ', 'g' to 'ᵍ',
+        'h' to 'ʰ', 'j' to 'ʲ', 'k' to 'ᵏ', 'l' to 'ˡ', 'm' to 'ᵐ', 'o' to 'ᵒ', 'p' to 'ᵖ', 'r' to 'ʳ',
+        's' to 'ˢ', 't' to 'ᵗ', 'u' to 'ᵘ', 'v' to 'ᵛ', 'w' to 'ʷ', 'x' to 'ˣ', 'y' to 'ʸ', 'z' to 'ᶻ',
+        'A' to 'ᴬ', 'B' to 'ᴮ', 'D' to 'ᴰ', 'E' to 'ᴱ', 'G' to 'ᴳ', 'H' to 'ᴴ', 'I' to 'ᴵ', 'J' to 'ᴶ',
+        'K' to 'ᴷ', 'L' to 'ᴸ', 'M' to 'ᴹ', 'N' to 'ᴺ', 'O' to 'ᴼ', 'P' to 'ᴾ', 'R' to 'ᴿ', 'T' to 'ᵀ',
+        'U' to 'ᵁ', 'V' to 'ⱽ', 'W' to 'ᵂ', '′' to '′', '∗' to '*', '*' to '*'
+    )
+    private val SUB = mapOf(
+        '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄', '5' to '₅', '6' to '₆', '7' to '₇',
+        '8' to '₈', '9' to '₉', '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎', 'a' to 'ₐ',
+        'e' to 'ₑ', 'o' to 'ₒ', 'x' to 'ₓ', 'h' to 'ₕ', 'k' to 'ₖ', 'l' to 'ₗ', 'm' to 'ₘ', 'n' to 'ₙ',
+        'p' to 'ₚ', 's' to 'ₛ', 't' to 'ₜ', 'i' to 'ᵢ', 'j' to 'ⱼ', 'r' to 'ᵣ', 'u' to 'ᵤ', 'v' to 'ᵥ'
+    )
+
+    /** A small reader of TeX: groups, commands with their arguments, scripts; spaces kept only in text. */
+    private class TexReader(val s: String, val math: Boolean) {
+        var i = 0
+
+        fun read(): String {
+            val b = StringBuilder()
+            while (i < s.length) b.append(next(math))
+            return b.toString()
+        }
+
+        /** One piece: a group, a command with its arguments, a script, or a character. */
+        fun next(m: Boolean): String {
+            val c = s[i]
+            when {
+                c == '{' -> return group(m)
+                c == '}' -> { i++; return "" }
+                c == '\\' -> return command(m)
+                m && (c == '^' || c == '_') -> {
+                    i++
+                    val arg = argument(m)
+                    return script(arg, if (c == '^') SUP else SUB, c)
+                }
+                m && c.isWhitespace() -> { i++; return "" }
+                m && c == '\'' -> { i++; return "′" }
+                m && c == '~' -> { i++; return " " }
+                !m && c == '~' -> { i++; return " " }
+                !m && s.startsWith("---", i) -> { i += 3; return "—" }
+                !m && s.startsWith("--", i) -> { i += 2; return "–" }
+                !m && s.startsWith("``", i) -> { i += 2; return "“" }
+                !m && s.startsWith("''", i) -> { i += 2; return "”" }
+                else -> { i++; return c.toString() }
+            }
+        }
+
+        /** {...} read as a whole (its braces dropped). */
+        fun group(m: Boolean): String {
+            i++                                          // {
+            val b = StringBuilder()
+            while (i < s.length && s[i] != '}') b.append(next(m))
+            if (i < s.length) i++                        // }
+            return b.toString()
+        }
+
+        /** A command's argument: a group or the next single piece (spaces before it skipped). */
+        fun argument(m: Boolean): String {
+            while (i < s.length && s[i].isWhitespace()) i++
+            if (i >= s.length) return ""
+            return if (s[i] == '{') group(m) else next(m)
+        }
+
+        fun command(m: Boolean): String {
+            i++                                          // \
+            if (i >= s.length) return ""
+            val name = if (s[i].isLetter()) {
+                val start = i
+                while (i < s.length && s[i].isLetter()) i++
+                s.substring(start, i)
+            } else s[i++].toString()
+            // in math, \, \; \: \! \{ \| are spacing and symbols, not the text accents of the same characters
+            if (m && name.length == 1 && !name[0].isLetter()) return SYMBOL[name] ?: name
+            ACCENT[name]?.let { mark ->
+                val arg = argument(m)
+                // the mark goes over the first character (\bar{T} -> T̄; \bar{AB} -> ĀB is close enough)
+                return if (arg.isEmpty()) "" else arg.substring(0, 1) + mark + arg.substring(1)
+            }
+            if (name in FONT) return argument(m && !(name.startsWith("text") || name == "mbox" || name == "hbox"))
+            if (name == "mathbb") return argument(m).map { BLACKBOARD[it] ?: it.toString() }.joinToString("")
+            if (name == "frac" || name == "dfrac" || name == "tfrac") {
+                val a = argument(m)
+                val b = argument(m)
+                return wrap(a) + "/" + wrap(b)
+            }
+            if (name == "sqrt") {
+                val a = argument(m)
+                return "√" + if (a.length > 1) "($a)" else a
+            }
+            if (name in SIZING) return ""
+            GREEK[name]?.let { return it }
+            SYMBOL[name]?.let { return it }
+            if (name.length == 1 && !name[0].isLetter()) return name      // \& \% \_ and the like
+            // unknown: its name (\log, \sin, \SU); in math a space after it when a word follows ("log N")
+            if (m) {
+                var j = i
+                while (j < s.length && s[j].isWhitespace()) j++
+                if (j < s.length && s[j].isLetterOrDigit()) return "$name "
+            }
+            return name
+        }
+
+        fun wrap(x: String) = if (x.length > 1 && x.any { it in "+-−±/ " }) "($x)" else x
+
+        fun script(arg: String, table: Map<Char, Char>, mark: Char): String {
+            if (arg.isEmpty()) return ""
+            if (arg.all { table.containsKey(it) }) return arg.map { table[it] }.joinToString("")
+            return "$mark" + (if (arg.length > 1) "($arg)" else arg)
+        }
+    }
+}

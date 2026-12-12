@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the web app's icon-maskable-512.png, made for this cut (the epsilon at 60% of the 72 dp circle a Pixel shows) -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_film" />
+    <foreground android:drawable="@android:color/transparent" />
+    <monochrome android:drawable="@drawable/ic_glyph_mono" />
+</adaptive-icon>

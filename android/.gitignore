@@ -1,0 +1,18 @@
+# build outputs and local machine files
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.idsig
+.idea/
+*.iml
+captures/
+.cxx/
+.DS_Store
+# the signing key and its password live in ~/.epsilon-android/, never here
+*.jks
+*.keystore
+keystore.properties

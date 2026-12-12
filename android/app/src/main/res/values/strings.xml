@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Epsilon</string>
+    <string name="channel_picks">Daily picks</string>
+    <string name="channel_picks_desc">A morning note when the day\'s paper picks are ready.</string>
+    <string name="shortcut_check_short">Check picks</string>
+    <string name="shortcut_check_long">Check picks now</string>
+    <string name="checking">Checking today\'s picks…</string>
+    <string name="notif_ask_title">Morning picks</string>
+    <string name="notif_ask_text">Epsilon can tell you each morning when your daily paper picks are ready.</string>
+    <string name="notif_ask_ok">Continue</string>
+    <string name="notif_ask_no">Not now</string>
+    <string name="no_app_for_link">No app can open this link.</string>
+</resources>

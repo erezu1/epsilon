@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the page's theme-color (index.html): white in light, black in dark -->
+    <color name="page_bg">#FFFFFF</color>
+    <color name="accent">#1C1C1E</color>
+    <color name="shortcut_bg">#1C1C1E</color>
+</resources>
