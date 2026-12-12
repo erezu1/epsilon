@@ -17,8 +17,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * New versions of the app, from the public releases of erezu1/epsilon (tag android-<versionCode>, asset
- * epsilon-<versionName>.apk; see [Releases]). Looked for by the morning run (at most once in 20 hours) and at launch
+ * New versions of the app, from the public releases of erezu1/epsilon (tag android-<versionCode>, title "Epsilon for
+ * Android <versionName>", asset epsilon.apk; see [Releases]). Looked for by the morning run (at most once in 20 hours) and at launch
  * (when the last look is over 12 hours old); a failure is silent. An update found is told once per version by a
  * notification (again after 7 days if still not installed) and, at launch, once per version by a dialog.
  */
@@ -86,7 +86,7 @@ object Updates {
         if (code <= BuildConfig.VERSION_CODE) return null
         val url = p.getString("url", null) ?: return null
         val name = p.getString("name", null) ?: "build $code"
-        return Releases.Release(code, name, url, "epsilon-$name.apk", p.getLong("size", 0))
+        return Releases.Release(code, name, url, url.substringAfterLast('/'), p.getLong("size", 0))
     }
 
     private fun openInstall(ctx: Context): PendingIntent =

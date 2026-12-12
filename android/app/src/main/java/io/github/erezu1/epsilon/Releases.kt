@@ -4,7 +4,8 @@ import org.json.JSONArray
 
 /**
  * The app's releases on GitHub (no Android in here, for the unit tests). The convention: tag android-<versionCode>,
- * title "Epsilon for Android <versionName>", one asset epsilon-<versionName>.apk.
+ * title "Epsilon for Android <versionName>", one asset epsilon.apk (the same name in every release, so that
+ * https://github.com/erezu1/epsilon/releases/latest/download/epsilon.apk is always the newest).
  */
 object Releases {
     data class Release(val code: Int, val name: String, val apkUrl: String, val apkName: String, val size: Long)
@@ -28,8 +29,8 @@ object Releases {
                 val file = a.optString("name")
                 val url = a.optString("browser_download_url")
                 if (!file.endsWith(".apk", ignoreCase = true) || !url.startsWith("https://")) continue
-                val name = ASSET.find(file)?.groupValues?.get(1)
-                    ?: TITLE.find(r.optString("name").trim())?.groupValues?.get(1)
+                val name = TITLE.find(r.optString("name").trim())?.groupValues?.get(1)
+                    ?: ASSET.find(file)?.groupValues?.get(1)        // (an older naming: epsilon-<versionName>.apk)
                     ?: "build $code"
                 apk = Release(code, name, url, file, a.optLong("size"))
                 break

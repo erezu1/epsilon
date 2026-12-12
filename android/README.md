@@ -29,7 +29,7 @@ screen and adds what a web page cannot: a morning notification of the day's pape
 - On first launch (Android 13 and later) it asks to allow notifications, with one sentence on why.
 - **Updates**: the app looks at this repo's public releases (GitHub's API, no token) in the morning run (at most
   once in 20 hours) and at launch (when the last look is over 12 hours old); failures are silent. A release tagged
-  `android-<versionCode>` with an `.apk` asset and a higher versionCode than the app's is an update: a notification
+  `android-<versionCode>` with an `.apk` asset (`epsilon.apk`) and a higher versionCode than the app's is an update: a notification
   on the "App updates" channel ("Epsilon 1.2 is ready to install"; once per version, again after 7 days if still
   not installed) and, at launch, a dialog once per version. Installing downloads the APK into the app's cache
   (older downloads deleted), with a progress dialog, and hands it to Android's installer. The first time, Android
@@ -67,17 +67,22 @@ to be uninstalled first, losing its WebView storage, so the library would need c
 ## Releasing a new version
 
 1. In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (e.g. 3 and "1.2").
-2. Build and check it:
+2. Build and check it, and keep a copy by version (`release/` is not committed; Google Drive syncs it):
    ```sh
    ./gradlew assembleRelease testReleaseUnitTest
-   mkdir -p release && cp app/build/outputs/apk/release/app-release.apk release/epsilon-1.2.apk   # (release/ is not committed)
+   mkdir -p release && cp app/build/outputs/apk/release/app-release.apk release/epsilon-1.2.apk
    ```
-3. Publish it as a release of erezu1/epsilon, the tag `android-<versionCode>`, one asset `epsilon-<versionName>.apk`:
+3. Publish it as a release of erezu1/epsilon: the tag `android-<versionCode>`, the title "Epsilon for Android
+   <versionName>", one asset always named `epsilon.apk`, marked as the latest release:
    ```sh
-   gh release create android-3 android/release/epsilon-1.2.apk --repo erezu1/epsilon \
+   tmp=$(mktemp -d) && cp release/epsilon-1.2.apk "$tmp/epsilon.apk"
+   gh release create android-3 "$tmp/epsilon.apk" --repo erezu1/epsilon --latest \
      --title "Epsilon for Android 1.2" --notes "What changed, in a line or two."
+   rm -r "$tmp"
    ```
-   (run from the repo's root; the phones see it at their next morning run or launch.)
+   The phones see it at their next morning run or launch. The permanent link to the newest APK, for a first
+   install: https://github.com/erezu1/epsilon/releases/latest/download/epsilon.apk (it follows the release marked
+   latest, so any other release made in this repo should be created with `--latest=false`).
 
 ## Installing on the phone
 
