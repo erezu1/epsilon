@@ -88,7 +88,7 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 
 - D1. The deck is the first thing in Explore, above the day lists, in the text column. It shows the queue's first
   card in full with the next two edges stacked behind it (as in the mockup).
-- D2. The queue: the picks of the last 10 days in picks.json that have no swipe, or whose swipe is `later`. Order:
+- D2. The queue: the picks of the 10 newest days in picks.json (its 10 newest entries) that have no swipe, or whose swipe is `later`. Order:
   undecided before later; undecided by day (newest first), then by pick order; later ones by their `at`.
 - D3. A card: title (titleHtml; a link to the paper as Explore's rows link), authors (all, wrapped), a line with
   "hep-th · <id>" (or "cross-list from <category>") and the day, the `why` chips (at most four), the abstract
@@ -112,7 +112,7 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 - D9. Wide screens (≥ 720px): the same deck, with the three buttons under the card and a line of keys
   ("← not for me · ↓ later · → add · Space abstract"); the keys work while the deck has focus (it is focusable and
   takes focus when clicked).
-- D10. No picks.json, or no picks in the last 10 days: no deck, no line, no badge.
+- D10. No picks.json, or no picks in its 10 newest days: no deck, no line, no badge.
 - D11. Without write access (no `src.putJSON`): the deck shows, the buttons and drags work, the swipes are kept on
   the device only (localStorage) and the add is not offered (the right button hidden; a right drag springs back).
 - D12. When feed.json's newest day is newer than picks.json's newest day, the app starts the picks workflow
