@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Epsilon</string>
     <string name="channel_picks">Daily picks</string>
+    <string name="channel_famous">Famous names</string>
+    <string name="channel_famous_desc">Papers by very highly cited authors</string>
     <string name="channel_picks_desc">A morning note when the day\'s paper picks are ready.</string>
     <string name="shortcut_check_short">Check picks</string>
     <string name="shortcut_check_long">Check picks now</string>

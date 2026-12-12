@@ -67,13 +67,13 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val last = state.getString(KEY_LAST_DAY, "").orEmpty()
         val isNew = day != null && day.day > last
         if (day != null && (isNew || manual)) {
-            if (day.count > 0) Notify.picks(ctx, day)
-            else if (manual) Notify.message(ctx, "No picks left to decide", "All of ${day.day}'s picks have a swipe.")
+            if (day.count == 0 && manual) Notify.message(ctx, "No picks left to decide", "All of ${day.day}'s picks have a swipe.")
+            Notify.morning(ctx, day)                     // the picks (if any undecided) and the famous names' papers
             if (isNew) state.edit { putString(KEY_LAST_DAY, day.day) }
         } else if (manual) {
             Notify.message(ctx, "No picks yet", "picks.json has no days yet.")
         }
-        Log.i(TAG, "picks: newest ${day?.day}, ${day?.count} undecided, last told $last, new $isNew, manual $manual")
+        Log.i(TAG, "picks: newest ${day?.day}, ${day?.count} undecided, ${day?.alerts?.size} alerts, last told $last, new $isNew, manual $manual")
         if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew, morning))
         Result.success()
     }

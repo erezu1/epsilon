@@ -20,12 +20,18 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   text, and up to five titles when expanded (TeX in titles turned into plain text: AdS$_3$ as AdS₃). Tapping it
   opens Explore, where the picks' deck is. While picks.json has no new day yet, it tries again every 30 minutes
   until 3 h 30 min after the morning time (08:30 -> 12:00; never past midnight), then waits for the next morning
-  (weekends simply find nothing new). Without a network it waits
+  (weekends simply find nothing new). The same day's alerts (picks.json's `alerts`: papers by a really famous
+  author, picked or not) each get a notification of their own on the "Famous names" channel (high importance),
+  "New paper by Lance J. Dixon" ("A and B"; "A, B and others"), the paper's title as the text and the authors when
+  expanded, unless swiped "no"; at most 5 a day, then one "N more papers by famous names". They and the picks
+  are one group; each alert's notification id comes from its arXiv id, so a rerun replaces rather than repeats it.
+  Turn them off in Android's settings for the app (the channel), or with taste.json's `alerts: false`. Without a network it waits
   for one. Channel: "Daily picks". The schedule survives reboots (WorkManager) and updates of the app.
 - **"Morning time"**: long-press the app's icon for this shortcut: the system's time picker on the time now
   chosen (08:30 at first); Set moves the next check to that time ("Morning check at 7:45").
 - **"Check picks now"**: the other shortcut there. It checks at once and always says what it
-  found (the picks, "No picks left to decide", or what went wrong), without waiting for 08:30.
+  found (the picks and the famous names' papers, "No picks left to decide", or what went wrong), without waiting
+  for the morning.
 - On first launch (Android 13 and later) it asks to allow notifications, with one sentence on why.
 - **Updates**: the app looks at this repo's public releases (GitHub's API, no token) in the morning run (at most
   once in 20 hours) and at launch (when the last look is over 12 hours old); failures are silent. A release tagged

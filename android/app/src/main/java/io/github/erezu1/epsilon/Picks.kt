@@ -3,10 +3,49 @@ package io.github.erezu1.epsilon
 import org.json.JSONObject
 import java.text.Normalizer
 
-/** One day of picks as the morning note tells it: the picks with no swipe yet, best first, and their titles. */
-data class DayPicks(val day: String, val undecided: List<String>, val titles: List<String>) {
+/**
+ * One day of picks as the morning note tells it: the picks with no swipe yet, best first, and their titles; and the
+ * day's alerts (papers by a really famous author) not swiped away ("no").
+ */
+data class DayPicks(
+    val day: String,
+    val undecided: List<String>,
+    val titles: List<String>,
+    val alerts: List<Alert> = emptyList()
+) {
     val count: Int get() = undecided.size
     val heading: String get() = if (count == 1) "1 pick for you" else "$count picks for you"
+}
+
+/** A paper by a really famous author (picks.json's day `alerts`), with its card's title and authors. */
+data class Alert(val id: String, val names: List<String>, val title: String, val authors: List<String>) {
+    /** "New paper by A", "New paper by A and B", "New paper by A, B and others". */
+    val heading: String get() = "New paper by " + Picks.joinNames(names)
+
+    /** The authors on one line: all of them up to eight, else the first eight and how many more. */
+    val authorsLine: String get() =
+        if (authors.size <= MAX_AUTHORS) authors.joinToString(", ")
+        else authors.take(MAX_AUTHORS).joinToString(", ") + " and ${authors.size - MAX_AUTHORS} others"
+
+    /** Its own notification, the same on every run (a rerun replaces it rather than adding one). */
+    val notificationId: Int get() = notificationId(id)
+
+    companion object {
+        const val MAX_AUTHORS = 8
+        /** Alerts a day with a notification each; past these, one "N more papers by famous names". */
+        const val MAX_A_DAY = 5
+
+        fun notificationId(arxivId: String): Int {
+            val h = ("alert:" + arxivId).hashCode()
+            return if (h in 0..99) h + 100 else h           // (1 to 99: the app's other notifications)
+        }
+
+        /** The "N more papers by famous names" line for the alerts past [MAX_A_DAY]; null when there are none. */
+        fun moreHeading(alerts: List<Alert>): String? {
+            val n = alerts.size - MAX_A_DAY
+            return if (n <= 0) null else if (n == 1) "1 more paper by famous names" else "$n more papers by famous names"
+        }
+    }
 }
 
 /**
@@ -15,38 +54,74 @@ data class DayPicks(val day: String, val undecided: List<String>, val titles: Li
  */
 object Picks {
 
-    /** The newest day of picks.json, with its picks that have no swipe; null when it has no day. */
-    fun newest(picksJson: String, swipesJson: String?): DayPicks? {
-        val days = JSONObject(picksJson).optJSONArray("days") ?: return null
-        var best: JSONObject? = null                     // newest first by design; the latest date wins anyway
+    /** The newest day of picks.json, with its picks that have no swipe and its alerts; null when it has no day. */
+    fun newest(picksJson: String, swipesJson: String?): DayPicks? = days(picksJson, swipesJson).firstOrNull()
+
+    /** Every day of picks.json, newest first, read as [newest] reads one. */
+    fun days(picksJson: String, swipesJson: String?): List<DayPicks> {
+        val days = JSONObject(picksJson).optJSONArray("days") ?: return emptyList()
+        val swipes = swipes(swipesJson)
+        val out = ArrayList<DayPicks>()
         for (i in 0 until days.length()) {
             val d = days.optJSONObject(i) ?: continue
-            val day = d.optString("day")
-            if (day.isNotEmpty() && (best == null || day > best.optString("day"))) best = d
+            if (d.optString("day").isNotEmpty()) out.add(read(d, swipes))
         }
-        best ?: return null
-        val swiped = swipedIds(swipesJson)
-        val picks = best.optJSONArray("picks")
-        val items = best.optJSONObject("items")
+        return out.sortedByDescending { it.day }       // newest first by design; the latest date wins anyway
+    }
+
+    private fun read(d: JSONObject, swipes: Map<String, String>): DayPicks {
+        val picks = d.optJSONArray("picks")
+        val items = d.optJSONObject("items")
         val undecided = ArrayList<String>()
         if (picks != null) for (i in 0 until picks.length()) {
             val id = picks.optString(i)
-            if (id.isNotEmpty() && id !in swiped && id !in undecided) undecided.add(id)
+            if (id.isNotEmpty() && id !in swipes && id !in undecided) undecided.add(id)
         }
         val titles = undecided.map { id ->
             plainTitle(items?.optJSONObject(id)?.optString("title").orEmpty()).ifEmpty { "arXiv:$id" }
         }
-        return DayPicks(best.optString("day"), undecided, titles)
+        val alerts = ArrayList<Alert>()
+        val list = d.optJSONArray("alerts")             // (absent: none)
+        if (list != null) for (i in 0 until list.length()) {
+            val a = list.optJSONObject(i) ?: continue
+            val id = a.optString("id")
+            if (id.isEmpty() || swipes[id] == "no" || alerts.any { it.id == id }) continue
+            val names = strings(a.optJSONArray("names"))
+            val card = items?.optJSONObject(id)
+            val title = plainTitle(card?.optString("title").orEmpty()).ifEmpty { "arXiv:$id" }
+            val authors = strings(card?.optJSONArray("authors")).ifEmpty { names }
+            alerts.add(Alert(id, names.ifEmpty { authors.take(1) }, title, authors))
+        }
+        return DayPicks(d.optString("day"), undecided, titles, alerts)
+    }
+
+    private fun strings(a: org.json.JSONArray?): List<String> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() }
+    }
+
+    /** One name; "A and B"; "A, B and others". */
+    fun joinNames(names: List<String>): String = when (names.size) {
+        0 -> "a famous name"
+        1 -> names[0]
+        2 -> names[0] + " and " + names[1]
+        else -> names[0] + ", " + names[1] + " and others"
+    }
+
+    /** What swipes.json decided, by id (add, no or later); nothing without the file. */
+    fun swipes(swipesJson: String?): Map<String, String> {
+        if (swipesJson.isNullOrBlank()) return emptyMap()
+        val o = JSONObject(swipesJson)
+        val out = HashMap<String, String>()
+        for (k in o.keys()) {
+            val v = o.optJSONObject(k)?.optString("v").orEmpty()
+            if (v.isNotEmpty()) out[k] = v
+        }
+        return out
     }
 
     /** The ids swipes.json has a decision for (add, no or later); none without the file. */
-    fun swipedIds(swipesJson: String?): Set<String> {
-        if (swipesJson.isNullOrBlank()) return emptySet()
-        val o = JSONObject(swipesJson)
-        val out = HashSet<String>()
-        for (k in o.keys()) if (o.optJSONObject(k)?.has("v") == true) out.add(k)
-        return out
-    }
+    fun swipedIds(swipesJson: String?): Set<String> = swipes(swipesJson).keys
 
     // ------------------------------------------------------------------ TeX in a title, as plain text
 
