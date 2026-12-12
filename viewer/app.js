@@ -1199,7 +1199,9 @@
       '<button type="button" class="seg-btn" role="tab" data-go="new" aria-checked="false"><span>Explore</span></button></div>' +
       '<div class="seg app-tabs set-tabs" id="set-tabs" role="tablist" aria-label="Settings" aria-hidden="true"><span class="sel-ind" aria-hidden="true"></span>' +
       '<button type="button" class="seg-btn" role="tab" data-set-tab="view" aria-checked="true" tabindex="-1"><span>View</span></button>' +
-      '<button type="button" class="seg-btn" role="tab" data-set-tab="system" aria-checked="false" tabindex="-1"><span>System</span></button></div></span>' +
+      '<button type="button" class="seg-btn" role="tab" data-set-tab="system" aria-checked="false" tabindex="-1"><span>System</span></button>' +
+      // the daily picks' taste (only with a library that can be written: openPanel)
+      '<button type="button" class="seg-btn" role="tab" data-set-tab="taste" data-settings-tab="taste" aria-checked="false" tabindex="-1" hidden><span>Taste</span></button></div></span>' +
       '<span class="app-spacer"></span>' +
       '<div class="app-searchbar"><span class="find-box"><input class="app-field" id="lib-q" type="search" placeholder="Search your library" aria-label="Search your library" ' +
       'autocomplete="off" autocapitalize="off" spellcheck="false"></span></div>' +
@@ -1411,11 +1413,16 @@
         convert(ids);
       });
     } else {
-      // two tabs: View (how papers and lists look), then System (the library, the feed, this device)
+      // two tabs: View (how papers and lists look), then System (the library, the feed, this device); a third, Taste
+      // (the daily picks), with a library that can be written
       var tab = "view";                          // always opens on View
-      inner.innerHTML = '<div class="set-view"><div class="set-track"><div class="set-pane l2m-settings" data-set="view">' + (window.L2M_readingSettings ? L2M_readingSettings(theme) : "") + "</div>" +
-        '<div class="set-pane" data-set="system">' + panelHTML() + "</div></div></div>";
+      var tasteOn = !!(src && src.writeJSON);
+      shell.querySelector('#set-tabs [data-set-tab="taste"]').hidden = !tasteOn;
+      inner.innerHTML = '<div class="set-view"><div class="set-track' + (tasteOn ? " set-3" : "") + '"><div class="set-pane l2m-settings" data-set="view">' + (window.L2M_readingSettings ? L2M_readingSettings(theme) : "") + "</div>" +
+        '<div class="set-pane" data-set="system">' + panelHTML() + "</div>" +
+        (tasteOn ? '<div class="set-pane taste-pane" data-set="taste"></div>' : "") + "</div></div>";
       bindPanel(inner);
+      if (tasteOn) bindTaste(inner.querySelector('[data-set="taste"]'));
       bindSetTabs(inner, tab);
     }
     if (from && from !== el && window.L2M_panelSwitch) L2M_panelSwitch(from, el);   // (one glass, the one shape to the other)
@@ -1489,7 +1496,8 @@
   // the settings' tabs: the underline slides, the panes slide sideways (a swipe too), the panel takes each one's height
   function bindSetTabs(inner, tab) {
     var tabs = shell.querySelector("#set-tabs"), view = inner.querySelector(".set-view"), track = inner.querySelector(".set-track");
-    var panes = Array.prototype.slice.call(inner.querySelectorAll(".set-pane")), names = ["view", "system"];
+    var panes = Array.prototype.slice.call(inner.querySelectorAll(".set-pane"));
+    var names = panes.map(function (p) { return p.getAttribute("data-set"); }), last = names.length - 1;   // (view, system[, taste])
     function fit(animate) {
       var h = panes[names.indexOf(tab)].offsetHeight;
       if (!animate) view.style.transition = "none";
@@ -1497,21 +1505,32 @@
       if (!animate) { void view.offsetWidth; view.style.transition = ""; }
     }
     function show(name, animate) {
+      // from a pane scrolled down (Taste is long): the panel back at its top at once, the pane leaving held where it
+      // was seen (moved up as much), so that nothing jumps as the panel takes the new pane's height; it only slides
+      var sc = view.parentNode, was = panes[names.indexOf(tab)];
+      clearTimeout(show.t);
+      panes.forEach(function (p) { p.style.transform = ""; });
+      if (animate && name !== tab && sc && sc.scrollTop > 0 && was) {
+        was.style.transform = "translateY(" + -sc.scrollTop + "px)";
+        sc.scrollTop = 0;
+        show.t = setTimeout(function () { was.style.transform = ""; }, 420);
+      }
       tab = name;
       Array.prototype.forEach.call(tabs.querySelectorAll("[data-set-tab]"), function (b) { b.setAttribute("aria-checked", b.getAttribute("data-set-tab") === name ? "true" : "false"); });
       slide(tabs);
       track.style.transition = animate ? "" : "none";
-      track.style.transform = "translateX(" + (-50 * names.indexOf(name)) + "%)";
+      track.style.transform = "translateX(" + (-100 / names.length * names.indexOf(name)) + "%)";
       panes.forEach(function (p, i) { p.setAttribute("aria-hidden", i === names.indexOf(name) ? "false" : "true"); });
       fit(animate);
       requestAnimationFrame(function () { Array.prototype.forEach.call(inner.querySelectorAll(".seg, .opt-list"), slide); });
+      if (name === "taste" && animate) tasteRead(panes[names.indexOf(name)], 30000);   // (read again if it is old)
     }
     tabs.onclick = function (e) {
       var b = e.target.closest("[data-set-tab]");
-      if (b) show(b.getAttribute("data-set-tab"), true);
+      if (b && names.indexOf(b.getAttribute("data-set-tab")) >= 0) show(b.getAttribute("data-set-tab"), true);
     };
     // a pane changing its own height (the font list unfolding, the category picker) resizes the panel with it
-    if (window.ResizeObserver) new ResizeObserver(function () { fit(true); }).observe(panes[0]), new ResizeObserver(function () { fit(true); }).observe(panes[1]);
+    if (window.ResizeObserver) panes.forEach(function (p) { new ResizeObserver(function () { fit(true); }).observe(p); });
     var sw0 = null;
     view.addEventListener("touchstart", function (e) {
       if (e.touches.length !== 1) return;
@@ -1524,7 +1543,7 @@
       if (sw0.dir !== "x") return;
       e.preventDefault();
       var next = sw0.i - Math.sign(dx);
-      if (next < 0 || next > 1) dx *= 0.25;
+      if (next < 0 || next > last) dx *= 0.25;
       track.style.transition = "none";
       track.style.transform = "translateX(" + (-sw0.i * sw0.w + dx) + "px)";
     }, {passive: false});
@@ -1532,7 +1551,7 @@
       if (!sw0 || sw0.dir !== "x") { sw0 = null; return; }
       var dx = (e.changedTouches ? e.changedTouches[0].clientX : sw0.x) - sw0.x, to = sw0.i - Math.sign(dx), s0 = sw0;
       sw0 = null;
-      if (to >= 0 && to <= 1 && Math.abs(dx) > s0.w * 0.2) show(names[to], true); else show(names[s0.i], true);
+      if (to >= 0 && to <= last && Math.abs(dx) > s0.w * 0.2) show(names[to], true); else show(names[s0.i], true);
     }
     view.addEventListener("touchend", end);
     view.addEventListener("touchcancel", end);
@@ -1691,6 +1710,273 @@
       });
     });
   }
+  // the settings' Taste tab: how the daily picks are chosen (taste.json, docs/picks-design.md T1-T4). Read afresh as the
+  // settings open (again as the tab is shown, if that read is old), drawn from the last one meanwhile; each change is
+  // written whole 800 ms after the last one, the writes one after another; one that fails leaves a quiet line, and the
+  // next change (or the next opening) tries again. Changes not yet written stand over what a read brings
+  var tasteTab = {src: null, data: null, none: false, learned: [], at: 0, err: "", pending: [], timer: null, busy: 0, chain: null, reading: null};
+  var TASTE_LISTS = {
+    follow: {head: "People you follow", ph: "A name, e.g. Juan Maldacena", on: "follow ", off: "unfollow ", rm: "Unfollow ",
+             help: "Also counted, more weakly: people you cite often, people who cite you, authors in your library."},
+    mute: {head: "Muted people", ph: "A name, as on arXiv", on: "mute ", off: "unmute ", rm: "Unmute ",
+           help: "Their papers are never picked."},
+    places: {head: "Places", ph: "A place, e.g. Weizmann", on: "add place ", off: "remove place ", rm: "Remove ",
+             help: "Matched against the authors’ affiliations in INSPIRE."},
+    topics: {head: "Topics", ph: "A phrase, e.g. black hole microstates", on: "add topic ", off: "remove topic ", rm: "Remove ",
+             help: "Found word for word in a title or abstract."},
+    less: {head: "Less of", ph: "A phrase, e.g. dark matter", on: "less of ", off: "no longer less of ", rm: "Remove ",
+           help: "Held against a paper whose title or abstract has them."}
+  };
+  var TASTE_NOTABLE = [[0, "Off"], [0.5, "A nudge"], [1, "Strong"]];
+  function tasteText(key, x) { return key === "follow" || key === "mute" ? (x && x.name) || "" : key === "places" ? x[0] : String(x); }
+  function tasteSame(a, b) { return a.replace(/\s+/g, " ").toLowerCase() === b.replace(/\s+/g, " ").toLowerCase(); }
+  function tasteMost() { var m = +((tasteTab.data.perDay || [])[1]) || 7; return Math.max(3, Math.min(7, m)); }
+  function tasteNotable() {         // the nearest of the three
+    var v = +tasteTab.data.notable;
+    if (isNaN(v)) v = 1;
+    return TASTE_NOTABLE.reduce(function (a, o) { return Math.abs(o[0] - v) < Math.abs(a[0] - v) ? o : a; })[0];
+  }
+  function tastePerDayHelp(n) {
+    return n === 3 ? "Three a day, the day’s best." : "Up to " + n + " a day: the papers that clear the bar; on a quiet day, the best three.";
+  }
+  function tasteNotableHelp(v) {
+    return v === 0 ? "Citations and places are not counted." : v === 0.5 ? "A much-cited author, or one of your places, counts a little." :
+      "A much-cited author, or one of your places, can pick a paper on its own.";
+  }
+  function tasteSeg(key, label, opts, cur) {
+    return '<div class="seg" role="radiogroup" aria-label="' + label + '"><span class="sel-ind" aria-hidden="true"></span>' + opts.map(function (o) {
+      return '<button type="button" class="seg-btn" role="radio" data-value="' + o[0] + '" aria-checked="' + (o[0] === cur) + '"><span>' + esc(o[1]) + "</span></button>";
+    }).join("") + "</div>";
+  }
+  function tasteChips(key) {
+    var L = TASTE_LISTS[key];
+    return (tasteTab.data[key] || []).map(function (x, i) {
+      var t = tasteText(key, x);
+      return '<span class="app-chip taste-chip" data-i="' + i + '">' + esc(t) + '<button type="button" class="taste-x" data-taste-remove aria-label="' +
+        esc(L.rm + t) + '"></button></span>';
+    }).join("") + '<button type="button" class="app-chip app-chip-add" data-taste-add aria-expanded="false">+ Add</button>';
+  }
+  function tasteLearned() {
+    var forget = tasteTab.data.forget || [];
+    var rows = (tasteTab.learned || []).filter(function (p) { return p && p.key && p.n && forget.indexOf(p.key) < 0; });
+    if (!rows.length) return '<p class="app-help app-pad">Nothing yet. Adding a pick, or passing on one, teaches the picks about its authors.</p>';
+    return '<div class="taste-learned">' + rows.map(function (p) {
+      return '<div class="taste-chip taste-learn" data-key="' + esc(p.key) + '"><span class="taste-learn-name">' + esc(p.name || p.key) + "</span>" +
+        '<span class="taste-learn-n">' + (p.n > 0 ? "+" + p.n : "−" + -p.n) + "</span>" +
+        '<button type="button" class="taste-x" data-taste-remove aria-label="Forget ' + esc(p.name || p.key) + '"></button></div>';
+    }).join("") + '</div><p class="app-help app-pad">Removing a name forgets what its swipes taught.</p>';
+  }
+  function tasteHTML() {
+    if (tasteTab.none) return '<p class="app-help app-pad taste-note">Your taste settings appear after the first picks are made.</p>';
+    if (!tasteTab.data) return '<p class="app-help app-pad taste-note">' + esc(tasteTab.err) + "</p>";     // (nothing while it is read)
+    var t = tasteTab.data, most = tasteMost(), nt = tasteNotable(), cross = t.crossLists !== false;
+    function sec(key, head, body) { return '<div class="taste-sec" data-taste="' + key + '"><p class="menu-head">' + head + "</p>" + body + "</div>"; }
+    function list(key) {
+      var L = TASTE_LISTS[key];
+      return sec(key, L.head, '<div class="app-chips taste-chips">' + tasteChips(key) + "</div>" +
+        '<div class="taste-add" aria-hidden="true"><input class="app-field" data-taste-input type="text" enterkeyhint="done" tabindex="-1" placeholder="' +
+        esc(L.ph) + '" aria-label="' + esc(L.ph.split(",")[0]) + '" autocomplete="off" autocapitalize="' + (key === "follow" || key === "mute" || key === "places" ? "words" : "off") +
+        '" spellcheck="false"></div><p class="app-help app-pad">' + L.help + "</p>");
+    }
+    return '<p class="app-help app-pad taste-status" role="status"></p>' +
+      sec("perDay", "Picks a day", tasteSeg("perDay", "Picks a day, at most", [3, 4, 5, 6, 7].map(function (n) { return [n, String(n)]; }), most) +
+        '<p class="app-help app-pad taste-hint">' + tastePerDayHelp(most) + "</p>") +
+      list("follow") + list("mute") + list("places") +
+      sec("notable", "Well-known people and places", tasteSeg("notable", "Well-known people and places", TASTE_NOTABLE, nt) +
+        '<p class="app-help app-pad taste-hint">' + tasteNotableHelp(nt) + "</p>") +
+      list("topics") + list("less") +
+      // (the app's two-way switch, as the feed's: one button, a switch, its halves only drawn)
+      sec("crossLists", "Cross-lists", '<button type="button" class="seg taste-toggle" role="switch" data-taste-toggle aria-checked="' + cross +
+        '" aria-label="Cross-lists in picks"><span class="sel-ind" aria-hidden="true"></span>' +
+        '<span class="seg-btn" data-half="0" aria-hidden="true" aria-checked="' + !cross + '"><span>Primary only</span></span>' +
+        '<span class="seg-btn" data-half="1" aria-hidden="true" aria-checked="' + cross + '"><span>With cross-lists</span></span></button>' +
+        '<p class="app-help app-pad">Papers of other categories listed in hep-th can be picked too.</p>') +
+      sec("learned", "Learned from your swipes", '<div class="taste-learned-box">' + tasteLearned() + "</div>");
+  }
+  function tastePane() { return shell && shell.querySelector(".taste-pane"); }
+  function tasteDraw() {
+    var pane = tastePane();
+    if (!pane) return;
+    pane.innerHTML = tasteHTML();
+    Array.prototype.forEach.call(pane.querySelectorAll(".seg"), function (g) { slide(g, true); });
+  }
+  function tasteStatus(msg) {
+    var st = tastePane() && tastePane().querySelector(".taste-status");
+    if (!st) return;
+    st.textContent = msg;
+    st.classList.toggle("on", !!msg);
+  }
+  function tasteRead(pane, maxAge) {
+    if (!src || !src.readWithSha || tasteTab.reading) return;
+    if (tasteTab.pending.length || tasteTab.timer || tasteTab.busy) return;     // (what was changed here stands)
+    if (maxAge && Date.now() - tasteTab.at < maxAge) return;
+    var s = src;
+    tasteTab.reading = Promise.all([
+      s.readWithSha("taste.json").then(function (r) { return r.data; }, function (err) { if (/not found/.test(err.message)) return null; throw err; }),
+      getJSON("picks.json").then(function (p) { return (p && p.learned) || []; }, function () { return []; })
+    ]).then(function (r) {
+      tasteTab.reading = null;
+      if (src !== s || tasteTab.pending.length || tasteTab.timer || tasteTab.busy) return;
+      var was = JSON.stringify([tasteTab.data, tasteTab.none, tasteTab.learned]);
+      tasteTab.src = s; tasteTab.data = r[0] && typeof r[0] === "object" ? r[0] : null; tasteTab.none = !tasteTab.data; tasteTab.learned = r[1];
+      tasteTab.at = Date.now(); tasteTab.err = "";
+      var pane = tastePane();
+      if (pane && (JSON.stringify([tasteTab.data, tasteTab.none, tasteTab.learned]) !== was || !pane.firstChild)) tasteDraw();
+    }, function (err) {
+      tasteTab.reading = null;
+      if (tasteTab.data || tasteTab.none) return;              // (what was read before stays)
+      tasteTab.err = "Could not read your taste settings: " + err.message + ".";
+      tasteDraw();
+    });
+  }
+  // a change: what it was, for the commit's message (one of perDay, notable, crossLists: its last value only)
+  function tasteChanged(id, text) {
+    if (id) tasteTab.pending = tasteTab.pending.filter(function (p) { return p.id !== id; });
+    tasteTab.pending.push({id: id, text: text});
+    clearTimeout(tasteTab.timer);
+    tasteTab.timer = setTimeout(tasteSave, 800);
+  }
+  function tasteSave() {
+    tasteTab.timer = null;
+    var s = tasteTab.src;                          // (the library it was read from)
+    if (!tasteTab.pending.length || !tasteTab.data || !s || !s.writeJSON) return;
+    var what = tasteTab.pending, data = JSON.parse(JSON.stringify(tasteTab.data));
+    tasteTab.pending = [];
+    tasteTab.busy++;
+    tasteTab.chain = (tasteTab.chain || Promise.resolve()).then(function () {
+      return s.writeJSON("taste.json", data, "Taste: " + what.map(function (p) { return p.text; }).join(", "));
+    }).then(function () {
+      tasteTab.busy--; tasteTab.at = Date.now();
+      if (!tasteTab.pending.length) tasteStatus("");
+    }, function (err) {
+      tasteTab.busy--;
+      tasteTab.pending = what.filter(function (p) { return !p.id || !tasteTab.pending.some(function (q) { return q.id === p.id; }); }).concat(tasteTab.pending);
+      tasteStatus("Could not save: " + err.message + ". The next change tries again.");
+    });
+  }
+  function tasteField(sec, open) {
+    var box = sec.querySelector(".taste-add"), f = box.querySelector("[data-taste-input]"), b = sec.querySelector("[data-taste-add]");
+    box.classList.toggle("open", open);
+    box.setAttribute("aria-hidden", open ? "false" : "true");
+    f.tabIndex = open ? 0 : -1;
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    b.textContent = open ? "Done" : "+ Add";
+    if (!open) { f.value = ""; if (document.activeElement === f) f.blur(); return; }
+    f.focus({preventScroll: true});                // (in the tap itself: a phone's keyboard comes up)
+    setTimeout(function () {                       // the field, once open, in sight in the panel
+      var sc = sec.closest(".menu-inner");
+      if (!sc || !box.classList.contains("open")) return;
+      var r = box.getBoundingClientRect(), v = sc.getBoundingClientRect();
+      if (r.bottom > v.bottom - 8) sc.scrollBy({top: r.bottom - v.bottom + 8, behavior: "smooth"});
+    }, 330);
+  }
+  function tasteRedraw(sec, key) {             // a list's chips drawn again, its + Add as it was
+    var open = sec.querySelector(".taste-add").classList.contains("open"), b;
+    sec.querySelector(".taste-chips").innerHTML = tasteChips(key);
+    b = sec.querySelector("[data-taste-add]");
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    b.textContent = open ? "Done" : "+ Add";
+  }
+  function tasteAdd(sec, key, typed) {          // T4: kept as typed (trimmed); one already there is not added again
+    var t = tasteTab.data, text = typed.trim(), list = t[key] = Array.isArray(t[key]) ? t[key] : [];
+    if (!text) return;
+    for (var i = 0; i < list.length; i++) {
+      if (tasteSame(tasteText(key, list[i]), text)) {
+        var c = sec.querySelector('.taste-chip[data-i="' + i + '"]');
+        if (c) { c.classList.remove("taste-flash"); void c.offsetWidth; c.classList.add("taste-flash"); }
+        return;
+      }
+    }
+    list.push(key === "follow" || key === "mute" ? {name: text} : key === "places" ? [text, text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")] : text);
+    tasteRedraw(sec, key);
+    var other = key === "follow" ? "mute" : key === "mute" ? "follow" : null;   // (followed or muted, not both)
+    if (other && Array.isArray(t[other])) {
+      var kept = t[other].filter(function (x) { return !tasteSame(tasteText(other, x), text); });
+      if (kept.length !== t[other].length) {
+        t[other] = kept;
+        var os = sec.parentNode.querySelector('[data-taste="' + other + '"]');
+        if (os) tasteRedraw(os, other);
+      }
+    }
+    tasteChanged(null, TASTE_LISTS[key].on + text);
+  }
+  function bindTaste(pane) {
+    if (tasteTab.src !== src) {                 // another library (or none read yet): nothing of the last one
+      clearTimeout(tasteTab.timer);
+      tasteTab = {src: null, data: null, none: false, learned: [], at: 0, err: "", pending: [], timer: null, busy: 0, chain: tasteTab.chain, reading: null};
+    }
+    if (tasteTab.data || tasteTab.none) tasteDraw();          // the last read at once; a fresh one follows
+    tasteRead(pane, 0);
+    if (tasteTab.pending.length && !tasteTab.timer) tasteTab.timer = setTimeout(tasteSave, 800);   // (one that failed)
+    pane.addEventListener("click", function (e) {
+      var sec = e.target.closest("[data-taste]"), t = tasteTab.data;
+      if (!sec || !t) return;
+      var key = sec.getAttribute("data-taste"), b;
+      if ((b = e.target.closest("button[data-value]"))) {
+        var v = +b.getAttribute("data-value"), group = b.closest(".seg");
+        if (b.getAttribute("aria-checked") === "true") return;
+        Array.prototype.forEach.call(group.querySelectorAll("[data-value]"), function (x) { x.setAttribute("aria-checked", x === b ? "true" : "false"); });
+        slide(group);
+        if (key === "perDay") {
+          t.perDay = [Math.min(+((t.perDay || [])[0]) || 3, v), v];     // (the fewest stays as it is: 3)
+          sec.querySelector(".taste-hint").textContent = tastePerDayHelp(v);
+          tasteChanged("perDay", "up to " + v + " picks a day");
+        } else if (key === "notable") {
+          t.notable = v;
+          sec.querySelector(".taste-hint").textContent = tasteNotableHelp(v);
+          tasteChanged("notable", "well-known people and places " + TASTE_NOTABLE.filter(function (o) { return o[0] === v; })[0][1].toLowerCase());
+        }
+        return;
+      }
+      if ((b = e.target.closest("[data-taste-toggle]"))) {
+        var half = e.target.closest("[data-half]"), on = b.getAttribute("aria-checked") !== "true";
+        if (half && (half.getAttribute("data-half") === "1") !== on) return;     // (the half already chosen)
+        b.setAttribute("aria-checked", on ? "true" : "false");
+        Array.prototype.forEach.call(b.querySelectorAll("[data-half]"), function (x) { x.setAttribute("aria-checked", (x.getAttribute("data-half") === "1") === on ? "true" : "false"); });
+        slide(b);
+        t.crossLists = on;
+        tasteChanged("crossLists", on ? "cross-lists in picks" : "no cross-lists in picks");
+        return;
+      }
+      if ((b = e.target.closest("[data-taste-remove]"))) {
+        if (key === "learned") {
+          var row = b.closest("[data-key]"), k = row.getAttribute("data-key"), nm = row.querySelector(".taste-learn-name").textContent;
+          t.forget = Array.isArray(t.forget) ? t.forget : [];
+          if (t.forget.indexOf(k) < 0) t.forget.push(k);
+          sec.querySelector(".taste-learned-box").innerHTML = tasteLearned();
+          tasteChanged(null, "forget " + nm);
+          return;
+        }
+        var i = +b.closest(".taste-chip").getAttribute("data-i"), gone = (t[key] || [])[i];
+        if (gone === undefined) return;
+        t[key].splice(i, 1);
+        tasteRedraw(sec, key);
+        tasteChanged(null, TASTE_LISTS[key].off + tasteText(key, gone));
+        return;
+      }
+      if ((b = e.target.closest("[data-taste-add]"))) {
+        var f = sec.querySelector("[data-taste-input]"), open = !sec.querySelector(".taste-add").classList.contains("open");
+        if (!open && f.value.trim()) tasteAdd(sec, key, f.value);      // ("Done" with a name typed: added)
+        tasteField(sec, open);
+      }
+    });
+    pane.addEventListener("keydown", function (e) {
+      var f = e.target.closest && e.target.closest("[data-taste-input]");
+      if (!f) return;
+      var sec = f.closest("[data-taste]");
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        tasteAdd(sec, sec.getAttribute("data-taste"), f.value);
+        f.value = "";
+      } else if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();     // (the field closes, not the panel)
+        tasteField(sec, false);
+        sec.querySelector("[data-taste-add]").focus({preventScroll: true});
+      }
+    });
+  }
+  window.addEventListener("pagehide", function () { if (tasteTab.timer) { clearTimeout(tasteTab.timer); tasteSave(); } });
+
   window.addEventListener("click", function (e) {
     // a tap outside the open panel closes it, and does nothing else (not the paper, link or button under it); a
     // control that was just redrawn is not "outside"

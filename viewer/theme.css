@@ -1320,6 +1320,54 @@ svg > g[stroke-linecap="round"] > * { vector-effect: non-scaling-stroke; }
 .set-pane { flex: 0 0 50%; min-width: 0; box-sizing: border-box; }
 @media (prefers-reduced-motion: reduce) { .set-view, .set-track, .set-tabs .sel-ind { transition: none; } }
 
+/* ---- daily picks: Taste tab ---- */
+/* a third tab with a library that can be written (taste.json): three panes on the track, each a third of it */
+.set-tabs .seg-btn[hidden] { display: none; }
+/* (the three take no more of the bar's row than Library / Explore, so that no icon moves: they reach over the spacer
+   and the icons that step aside in the settings, the strip's soft-edged box widened to the right to show them, its
+   place in the row unchanged, and taps through that widening to what is under it) */
+#app-bar .app-tabswap > .set-tabs { width: 0; min-width: 100%; }
+#app-bar .app-tabswap { padding-right: 96px; margin-right: -96px; pointer-events: none; }
+#app-bar:not(.set-mode) .app-tabswap > .app-tabs:not(.set-tabs) { pointer-events: auto; }
+.set-track.set-3 { width: 300%; }
+.set-track.set-3 > .set-pane { flex-basis: calc(100% / 3); }
+/* the lists (people, places, phrases): the feed's chips, each removed by a tap (its x); "+ Add" opens a field under
+   them as the categories' list opens */
+.taste-chip { position: relative; }
+.taste-x {
+  display: inline-grid; place-items: center; margin: 0; padding: 0; border: 0; background: none;
+  color: var(--muted); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.taste-x::before { content: "\00d7"; }
+.taste-chips .taste-x::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }   /* (the whole chip) */
+.taste-chips .taste-x:focus-visible { outline: none; }
+.taste-chips .taste-x:focus-visible::after { outline: 2px solid var(--link); outline-offset: 1px; }
+@media (hover: hover) { .taste-chip:hover .taste-x { color: var(--ink); } }
+[data-taste="less"] .taste-chip { color: var(--danger); background: var(--danger-bg); }
+.taste-chip.taste-flash { animation: taste-flash 900ms ease; }
+@keyframes taste-flash { 30% { box-shadow: 0 0 0 2px var(--flash-ring); } }
+.taste-add { max-height: 0; overflow: hidden; opacity: 0; transition: max-height 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease; }
+.taste-add.open { max-height: 4em; opacity: 1; }
+.app-settings .taste-add .app-field { margin: 0 10px 10px; width: calc(100% - 20px); font-size: 16px; }
+/* cross-lists: the feed's two-way switch, one button */
+.seg.taste-toggle { width: calc(100% - 12px); box-sizing: border-box; border: 0; font: inherit; color: var(--ink); cursor: pointer;
+                    -webkit-tap-highlight-color: transparent; }
+.taste-toggle:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+/* learned: a name a line, its count and an x */
+.taste-learned { padding: 0 10px 6px; font-family: var(--ui); font-size: 15px; }
+.taste-learn { display: flex; align-items: center; gap: 10px; min-height: 40px; border-bottom: 1px solid var(--rule); }
+.taste-learn:last-child { border-bottom: 0; }
+.taste-learn-name { flex: 1 1 auto; min-width: 0; color: var(--ink); }
+.taste-learn-n { flex: 0 0 auto; color: var(--muted); font-variant-numeric: lining-nums; }
+.taste-learn .taste-x { width: 36px; height: 36px; margin-right: -10px; border-radius: var(--r-round); }
+.taste-learn .taste-x:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+/* a write that failed: a quiet line at the top, opening as the field does */
+.taste-status { max-height: 0; overflow: hidden; opacity: 0; transition: max-height 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease; }
+.app-settings .taste-status { margin: 0; }
+.app-settings .taste-status.on { max-height: 6em; opacity: 1; margin: 2px 0 10px; }
+.taste-note { padding-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .taste-add, .taste-status, .taste-chip.taste-flash { transition-duration: 0.01s; animation: none; } }
+
 /* every progress line round at both ends: sized by width (a stretched line would stretch its ends too) */
 .app-progress, .app-progress span { border-radius: var(--r-line); }
 
