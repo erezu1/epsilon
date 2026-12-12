@@ -140,3 +140,20 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 - T3. Every change is written to taste.json (`src.writeJSON`, message "Taste: <what changed>") 800 ms after the last
   change; the tab shows nothing while saving and a quiet line if a write fails.
 - T4. Text the reader types is stored as typed (trimmed); duplicates are not added.
+
+## Hooks (fixed names, for the spec test)
+
+The code may use any other classes it likes, but these must exist as described:
+
+- Deck: `#picks-deck` (the deck; absent per D10; focusable); each card `.pick-card[data-id="<arXiv id>"]`, the top
+  card also `[data-top]`; buttons `button[data-pick-act="add"|"no"|"later"]`; the folded line `#picks-done` with a
+  `button[data-pick-show]`; the Explore tab's count `.picks-badge` (text: the number; absent or hidden at zero).
+- Undo: the message's button `button[data-pick-undo]`.
+- Explore rows: the mark `.fit-mark[data-level="1"|"2"]` holding the reason text; the tag `.for-you-tag`; a followed
+  author's name wrapped in `.au-follow`; the order control `button[data-fit-sort="arxiv"|"fit"]` with
+  `aria-pressed` (or `aria-checked`) on the chosen one.
+- Taste tab: the tab button `[data-settings-tab="taste"]`; each section `[data-taste="perDay"|"follow"|"mute"|
+  "places"|"notable"|"topics"|"less"|"crossLists"|"learned"]`; in a chip section each chip `.taste-chip` with its
+  text, its remove button `button[data-taste-remove]`, the add button `button[data-taste-add]`, the text field
+  `input[data-taste-input]`; perDay's and notable's choices `button[data-value]` with `aria-pressed`/`aria-checked`;
+  crossLists a checkbox or switch `[data-taste-toggle]`.
