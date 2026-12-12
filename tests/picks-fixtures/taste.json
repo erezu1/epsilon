@@ -1,0 +1,108 @@
+{
+ "me": "Erez.Y.Urbach.1",
+ "perDay": [
+  3
+ ],
+ "follow": [
+  {
+   "name": "Ofer Aharony",
+   "key": "r997613"
+  },
+  {
+   "name": "Shai M. Chester",
+   "key": "r1032442"
+  },
+  {
+   "name": "Andreas Blommaert",
+   "key": "r1720232"
+  }
+ ],
+ "mute": [],
+ "places": [
+  [
+   "IAS",
+   "Inst\\. Advanced Study"
+  ],
+  [
+   "Princeton",
+   "^Princeton U"
+  ],
+  [
+   "Harvard",
+   "^Harvard U"
+  ],
+  [
+   "Stanford",
+   "^Stanford U"
+  ],
+  [
+   "Caltech",
+   "^Caltech"
+  ],
+  [
+   "KITP",
+   "KITP"
+  ],
+  [
+   "MIT",
+   "^MIT\\b"
+  ],
+  [
+   "Perimeter",
+   "^Perimeter"
+  ],
+  [
+   "Berkeley",
+   "^UC, Berkeley|Berkeley, LBL"
+  ],
+  [
+   "Weizmann",
+   "^Weizmann"
+  ],
+  [
+   "CERN",
+   "^CERN"
+  ],
+  [
+   "Cambridge",
+   "^Cambridge U\\., DAMTP|^Cambridge U\\.$"
+  ],
+  [
+   "Oxford",
+   "^Oxford U"
+  ],
+  [
+   "ETH Zürich",
+   "Zurich, ETH"
+  ],
+  [
+   "Simons Center",
+   "Simons Ctr|^Stony Brook U"
+  ],
+  [
+   "Chicago",
+   "^Chicago U"
+  ]
+ ],
+ "notable": 1.0,
+ "topics": [
+  "string stars",
+  "Hagedorn",
+  "black hole string transition",
+  "AdS3 worldsheet",
+  "symmetric orbifold",
+  "vector models",
+  "finite N",
+  "quantum chaos",
+  "random matrix",
+  "replica wormholes",
+  "no-boundary",
+  "de Sitter observer",
+  "static patch",
+  "Hawking-Page",
+  "supersymmetric index",
+  "tensionless string"
+ ],
+ "less": [],
+ "crossLists": true
+}
