@@ -409,6 +409,22 @@ def kfmt(n):
 
 
 THRESHOLD = 38            # a typical day: 3 to 7 picks, about 5 (10 days, Nov 30 - Dec 11 2026)
+# a really famous author, for the alerts: many citations, and many a paper (a total alone is a prolific author's too:
+# Odintsov, 78k over 782 papers, is out; Vafa, 83k over 365, and Arkani-Hamed, 56k over 150, are in)
+STAR_CITES, STAR_AVG = 30000, 150
+
+
+def stars(rec, famous):
+    """The paper's really famous authors (names), from its INSPIRE record: none for a collaboration's paper."""
+    if not rec or len(rec.get("authors", [])) > BIG:
+        return []
+    out = []
+    for a in rec["authors"]:
+        k, _, name = person(a)
+        n, docs = famous.get(k, (0, 0))
+        if n >= STAR_CITES and docs and n / docs >= STAR_AVG:
+            out.append(show_name(name))
+    return out
 
 
 def choose(scored, taste):
@@ -436,7 +452,8 @@ def score_day(items, circle, taste):
         s, reasons, parts = score(i, rec, circle, taste, famous)
         out.append({"id": i["id"], "type": i.get("type", "new"), "primary": i.get("primary"), "score": s,
                     "parts": parts, "why": [[r[1], r[2]] for r in reasons if r[2]],
-                    "inspire": bool(rec)})
+                    "inspire": bool(rec),
+                    "stars": [] if parts.get("muted") or parts.get("yours") else stars(rec, famous)})
     picks = choose(out, taste)
     return out, picks
 
@@ -535,7 +552,11 @@ def today(lib, me=None, day=None, force=False, push=False):
              "papers": {s["id"]: {"score": s["score"], "level": level(s, chosen), "type": s["type"],
                                   "why": [w for w in s["why"] if w[0] != "pending"][:4]} for s in scored},
              "items": {}}
-    for i in chosen:
+    # the alerts: the day's papers by a really famous author (picked or not), unless taste.json's "alerts" is false
+    if taste.get("alerts", True):
+        entry["alerts"] = [{"id": s["id"], "names": s["stars"]} for s in sorted(scored, key=lambda s: -s["score"])
+                           if s.get("stars")]
+    for i in chosen + [a["id"] for a in entry.get("alerts", []) if a["id"] not in chosen]:
         m = meta.get(i) or old["items"].get(i)
         entry["items"][i] = {k: m.get(k) for k in ("title", "authors", "abstract", "type", "category")}
     days = [d for d in picks["days"] if d["day"] != iso] + [entry]

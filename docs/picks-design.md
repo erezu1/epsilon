@@ -26,6 +26,7 @@ and, the first time, `taste.json`. The app writes `swipes.json` and `taste.json`
                             ["overlap", "33 references in common"]]},
      "2612.15600": {"score": 0, "level": 0, "type": "new", "why": []}
    },
+   "alerts": [{"id": "2612.16541", "names": ["Cumrun Vafa"]}],
    "items": {
      "2612.17034": {"title": "...", "titleHtml": "...", "authors": ["..."], "abstract": "...",
                     "abstractHtml": "...", "type": "new", "category": "hep-th"}
@@ -42,7 +43,11 @@ and, the first time, `taste.json`. The app writes `swipes.json` and `taste.json`
   first, as `[kind, text]`; kinds: `follow`/`people` (a followed author, coauthor, cited, citing or library
   author), `citesyou`, `overlap`, `notable`, `place`, `topic`, `less`, `yours` (the reader's own paper),
   `pending` (not in INSPIRE yet: names only).
-- `items`: the picks' cards in full, so that a cross-list missing from feed.json (Explore may hide cross-lists)
+- `alerts`: the day's papers (picked or not) with a really famous author, best scored first, for a notification of
+  their own (Erez, 12 Dec 2026): an author with at least 30k citations from papers of at most 10 authors and at
+  least 150 a paper on average (a total alone is also a prolific author's). Never a muted author's paper, the
+  reader's own, or a collaboration's. Absent when taste.json's `alerts` is false. Their papers are in `items` too.
+- `items`: the picks' cards in full (and the alerts' papers), so that a cross-list missing from feed.json (Explore may hide cross-lists)
   can still be shown. `titleHtml`/`abstractHtml` are drawn like feed.json's, with `math` like feed.json's `math`.
 - `learned`: what the swipes taught, per author (`n` > 0: more, < 0: less), for the Taste tab.
 - `complete`: false while INSPIRE lacked many of the day's papers when it was written (it will be written again).
@@ -71,6 +76,7 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
  "topics": ["string stars", "Hagedorn"],
  "less": [],
  "crossLists": true,
+ "alerts": true,
  "forget": []}
 ```
 
@@ -83,6 +89,8 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 - `notable`: 0 (off), 0.5 (a nudge), 1 (strong: can pick a paper alone).
 - `topics`: phrases found in the title or abstract, word for word in a row; `less`: phrases held against a paper.
 - `forget`: author keys whose learned weight the reader removed.
+- `alerts`: false leaves `alerts` out of picks.json (absent means true). The Android app also lets the "Famous
+  names" notifications be turned off in Android's own settings, as a channel.
 
 ## The deck (top of Explore)
 
