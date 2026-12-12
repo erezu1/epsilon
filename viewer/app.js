@@ -1730,14 +1730,16 @@
   var TASTE_NOTABLE = [[0, "Off"], [0.5, "A nudge"], [1, "Strong"]];
   function tasteText(key, x) { return key === "follow" || key === "mute" ? (x && x.name) || "" : key === "places" ? x[0] : String(x); }
   function tasteSame(a, b) { return a.replace(/\s+/g, " ").toLowerCase() === b.replace(/\s+/g, " ").toLowerCase(); }
-  function tasteMost() { var m = +((tasteTab.data.perDay || [])[1]) || 7; return Math.max(3, Math.min(7, m)); }
+  // picks a day: the fewest (1 to 7; 3 at first); there is no most: every paper that clears the bar is picked
+  function tasteFewest() { var m = +((tasteTab.data.perDay || [])[0]) || 3; return Math.max(1, Math.min(7, m)); }
   function tasteNotable() {         // the nearest of the three
     var v = +tasteTab.data.notable;
     if (isNaN(v)) v = 1;
     return TASTE_NOTABLE.reduce(function (a, o) { return Math.abs(o[0] - v) < Math.abs(a[0] - v) ? o : a; })[0];
   }
   function tastePerDayHelp(n) {
-    return n === 3 ? "Three a day, the day’s best." : "Up to " + n + " a day: the papers that clear the bar; on a quiet day, the best three.";
+    var w = ["", "one", "two", "three", "four", "five", "six", "seven"][n] || String(n);
+    return "Every paper that clears the bar, and at least " + w + " on a quiet day.";
   }
   function tasteNotableHelp(v) {
     return v === 0 ? "Citations and places are not counted." : v === 0.5 ? "A much-cited author, or one of your places, counts a little." :
@@ -1769,7 +1771,7 @@
   function tasteHTML() {
     if (tasteTab.none) return '<p class="app-help app-pad taste-note">Your taste settings appear after the first picks are made.</p>';
     if (!tasteTab.data) return '<p class="app-help app-pad taste-note">' + esc(tasteTab.err) + "</p>";     // (nothing while it is read)
-    var t = tasteTab.data, most = tasteMost(), nt = tasteNotable(), cross = t.crossLists !== false;
+    var t = tasteTab.data, fewest = tasteFewest(), nt = tasteNotable(), cross = t.crossLists !== false;
     function sec(key, head, body) { return '<div class="taste-sec" data-taste="' + key + '"><p class="menu-head">' + head + "</p>" + body + "</div>"; }
     function list(key) {
       var L = TASTE_LISTS[key];
@@ -1779,8 +1781,8 @@
         '" spellcheck="false"></div><p class="app-help app-pad">' + L.help + "</p>");
     }
     return '<p class="app-help app-pad taste-status" role="status"></p>' +
-      sec("perDay", "Picks a day", tasteSeg("perDay", "Picks a day, at most", [3, 4, 5, 6, 7].map(function (n) { return [n, String(n)]; }), most) +
-        '<p class="app-help app-pad taste-hint">' + tastePerDayHelp(most) + "</p>") +
+      sec("perDay", "Picks a day", tasteSeg("perDay", "Picks a day, at least", [1, 2, 3, 4, 5, 6, 7].map(function (n) { return [n, String(n)]; }), fewest) +
+        '<p class="app-help app-pad taste-hint">' + tastePerDayHelp(fewest) + "</p>") +
       list("follow") + list("mute") + list("places") +
       sec("notable", "Well-known people and places", tasteSeg("notable", "Well-known people and places", TASTE_NOTABLE, nt) +
         '<p class="app-help app-pad taste-hint">' + tasteNotableHelp(nt) + "</p>") +
@@ -1918,9 +1920,9 @@
         Array.prototype.forEach.call(group.querySelectorAll("[data-value]"), function (x) { x.setAttribute("aria-checked", x === b ? "true" : "false"); });
         slide(group);
         if (key === "perDay") {
-          t.perDay = [Math.min(+((t.perDay || [])[0]) || 3, v), v];     // (the fewest stays as it is: 3)
+          t.perDay = [v];                                               // (no most: every paper over the bar)
           sec.querySelector(".taste-hint").textContent = tastePerDayHelp(v);
-          tasteChanged("perDay", "up to " + v + " picks a day");
+          tasteChanged("perDay", "at least " + v + " picks a day");
         } else if (key === "notable") {
           t.notable = v;
           sec.querySelector(".taste-hint").textContent = tasteNotableHelp(v);

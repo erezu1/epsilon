@@ -248,7 +248,7 @@ def fame(circle, keys):
 
 # ---------------------------------------------------------------- the taste
 def default_taste(me):
-    return {"me": me, "perDay": [3, 7], "follow": [], "mute": [], "places": DEFAULT_PLACES,
+    return {"me": me, "perDay": [3], "follow": [], "mute": [], "places": DEFAULT_PLACES,
             "notable": 1.0, "topics": DEFAULT_TOPICS, "less": [], "crossLists": True}
 
 
@@ -412,11 +412,12 @@ THRESHOLD = 38            # a typical day: 3 to 7 picks, about 5 (10 days, Nov 3
 
 
 def choose(scored, taste):
-    """The day's picks: every paper from the threshold up, at least the fewest asked for, at most the most."""
-    lo, hi = taste.get("perDay", [3, 7])
+    """The day's picks: every paper from the threshold up, and at least the fewest asked for (taste.json's
+    perDay[0]; there is no most)."""
+    lo = int((taste.get("perDay") or [3])[0])
     ok = [s for s in scored if s["score"] > 0 and not s["parts"].get("yours")]
     ok.sort(key=lambda s: -s["score"])
-    n = max(lo, min(hi, sum(1 for s in ok if s["score"] >= THRESHOLD)))
+    n = max(lo, sum(1 for s in ok if s["score"] >= THRESHOLD))
     return [s["id"] for s in ok[:n]]
 
 
@@ -528,8 +529,7 @@ def today(lib, me=None, day=None, force=False, push=False):
     sw = lib.read("swipes.json", {})
     old = next((d for d in picks["days"] if d["day"] == iso), {"picks": [], "items": {}})
     kept = [i for i in old["picks"] if i in sw]
-    hi = taste.get("perDay", [3, 7])[1]
-    chosen = (kept + [i for i in chosen if i not in kept])[:max(hi, len(kept))]
+    chosen = kept + [i for i in chosen if i not in kept]
     meta = {i["id"]: i for i in items}
     entry = {"day": iso, "complete": complete, "picks": chosen,
              "papers": {s["id"]: {"score": s["score"], "level": level(s, chosen), "type": s["type"],

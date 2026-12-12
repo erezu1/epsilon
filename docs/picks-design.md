@@ -1,6 +1,6 @@
 # Daily picks: design and rules
 
-Every announcement day, 3 to 7 of the day's hep-th papers (cross-lists included) are picked for the reader, each
+Every announcement day, the day's hep-th papers that clear the bar (at least 3, or the number the reader sets) (cross-lists included) are picked for the reader, each
 with the facts that make it one. The plan with mockups: https://claude.ai/artifact/52UUJcyNBVe7ZaKXw5MRfR.
 Erez's decisions (12 Dec 2026): the deck sits at the top of Explore (no new tab); a left swipe ("not for me")
 teaches the score; well-known people and places can pick a paper on their own; cross-lists are in the pool; no
@@ -63,7 +63,7 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 
 ```json
 {"me": "Erez.Y.Urbach.1",
- "perDay": [3, 7],
+ "perDay": [3],
  "follow": [{"name": "Ofer Aharony", "key": "r997613"}],
  "mute": [],
  "places": [["IAS", "Inst\\. Advanced Study"], ["Princeton", "^Princeton U"]],
@@ -74,7 +74,8 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
  "forget": []}
 ```
 
-- `perDay`: [fewest, most] picks a day; the app edits the most (3 to 7); the fewest stays 3.
+- `perDay`: [fewest] picks a day (1 to 7; 3 at first). There is no most: every paper that clears the bar is picked
+  (Erez, 12 Dec 2026), and a quiet day still gets the fewest.
 - `follow`/`mute`: people; `key` is INSPIRE's author record (`r` + number) when known; a name typed in the app is
   stored as `{"name": ...}` and matched by name.
 - `places`: [shown name, pattern matched against INSPIRE affiliations]; a place typed in the app gets its name as
@@ -132,7 +133,7 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 
 - T1. Settings get a third tab, "Taste", after View and System, when the library is connected with write access.
   Without taste.json yet, it says "Your taste settings appear after the first picks are made."
-- T2. Sections, top to bottom: Picks a day (the most: 3–7, the app's segmented control or a slider), People you
+- T2. Sections, top to bottom: Picks a day (the fewest: 1–7, the app's segmented control), People you
   follow (chips with ×, "+ Add" opens a text field: Enter adds), Muted people (same), Places (same, by name),
   Well-known people and places (Off / A nudge / Strong), Topics (chips + Add), Less of (chips + Add), Cross-lists in
   picks (on/off), Learned from your swipes (picks.json `learned`: name and "+2" / "−1", × removes: its key goes into
