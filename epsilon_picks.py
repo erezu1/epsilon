@@ -287,8 +287,12 @@ def score(item, rec, circle, taste, famous):
     """A paper's score and its reasons [(points, kind, text)], from its INSPIRE record (or its arXiv names only)."""
     reasons, parts = [], {}
     people = circle["people"]
-    follow = {f.get("key") or f.get("name") for f in taste.get("follow", [])}
-    mute = {f.get("key") or f.get("name") for f in taste.get("mute", [])}
+    def who(lst):
+        return ({f["key"] for f in lst if f.get("key")}, {name_key(f["name"]) for f in lst if f.get("name")})
+    follow, follow_n = who(taste.get("follow", []))
+    mute, mute_n = who(taste.get("mute", []))
+    learned = circle.get("learned", {})
+    liked = learned.get("people", {})
     names = {}
     for k, p in people.items():
         names.setdefault(name_key(p["name"]), k)
@@ -299,17 +303,22 @@ def score(item, rec, circle, taste, famous):
     keys = [a[0] for a in authors]
     if set(keys) & set(circle.get("meKeys", [])):
         return 0, [(0, "yours", "Your paper")], {"yours": 1}
-    if (set(keys) | {show_name(a[2]) for a in authors}) & mute:
+    if set(keys) & mute or {name_key(a[2]) for a in authors} & mute_n:
         return -100, [(0, "muted", "A muted author")], {"muted": 1}
 
     # people: each author's strongest tie; the paper's best author in full, the next ones less
-    ties = []
+    ties, passed = [], []
     for k, bai, name, a in authors:
         p = people.get(k) or people.get(names.get(name_key(name), ""), {})
         nm = show_name(name)
         best = (0, "", "")
-        if k in follow or nm in follow:
+        if k in follow or name_key(name) in follow_n:
             best = max(best, (40, "follow", nm + " · followed"))
+        n = liked.get(k, {}).get("n", 0)
+        if n > 0:
+            best = max(best, (min(24, 12 * n), "liked", nm + " · you added their papers"))
+        elif n < 0:
+            passed.append((max(-15, 5 * n), nm))
         if p.get("co"):
             best = max(best, (22 + 4 * min(p["co"], 4), "co", nm + " · coauthor"))
         if p.get("cited"):
@@ -325,7 +334,11 @@ def score(item, rec, circle, taste, famous):
     if pts:
         parts["people"] = min(45, pts)
         for t in ties[:2]:
-            reasons.append((round(t[0]), "people", t[2]))
+            reasons.append((round(t[0]), "follow" if t[1] == "follow" else "people", t[2]))
+    passed.sort()
+    if passed:
+        parts["passed"] = max(-20, passed[0][0] + 0.5 * sum(x[0] for x in passed[1:]))
+        reasons.append((parts["passed"], "less", passed[0][1] + " · you passed on their papers"))
 
     if rec:
         rs = {recid(x.get("record")) for x in rec.get("references", [])} - {None}
@@ -334,8 +347,12 @@ def score(item, rec, circle, taste, famous):
             parts["citesyou"] = min(40, 30 + 5 * (len(mine) - 1))
             reasons.append((parts["citesyou"], "citesyou", "Cites your " + "“" + short(mine[0]) + "”" +
                             (" and %d more" % (len(mine) - 1) if len(mine) > 1 else "")))
-        s = sum(min(circle["refs"].get(r, 0), 3) for r in rs if r not in circle["mine"])
-        shared = sum(1 for r in rs if r in circle["refs"] and r not in circle["mine"])
+        plus, minus = learned.get("plus", {}), learned.get("minus", {})
+        s = sum(min(circle["refs"].get(r, 0) + 0.5 * plus.get(r, 0), 3) for r in rs if r not in circle["mine"])
+        shared = sum(1 for r in rs if (r in circle["refs"] or r in plus) and r not in circle["mine"])
+        against = sum(1 for r in rs if r in minus and r not in circle["refs"] and r not in plus)
+        if against >= 3:                       # (much of what papers passed on cite)
+            parts["passedrefs"] = -min(15, 1.5 * against)
         libs = [circle["library"][r] for r in rs if r in circle["library"]]
         if s or libs:
             parts["overlap"] = 40 * (1 - math.exp(-s / 18)) + min(12, 6 * len(libs))
@@ -352,7 +369,7 @@ def score(item, rec, circle, taste, famous):
     if len(authors) <= BIG and famous:
         def known(f):
             n, docs = f
-            tier = 40 if n >= 30000 else 30 if n >= 15000 else 18 if n >= 7000 else 8 if n >= 3000 else 0
+            tier = 34 if n >= 30000 else 26 if n >= 15000 else 15 if n >= 7000 else 6 if n >= 3000 else 0
             avg = n / docs if docs else 0           # (a prolific author with a modest average counts less)
             return tier * (1 if avg >= 100 else 0.6 if avg >= 50 else 0.3)
         top = max(((known(famous.get(a[0], (0, 0))), famous.get(a[0], (0, 0))[0], show_name(a[2])) for a in authors),
@@ -369,8 +386,8 @@ def score(item, rec, circle, taste, famous):
                 if re.search(pat, af.get("value", "")) and nm not in places:
                     places.append(nm)
     if places:
-        parts["place"] = 10 * nt
-        reasons.append((round(10 * nt), "place", " · ".join(places[:3])))
+        parts["place"] = 8 * nt
+        reasons.append((round(8 * nt), "place", " · ".join(places[:3])))
 
     tw = words(item["title"] + " " + item.get("abstract", ""))
     more = [t for t in taste.get("topics", []) if phrase_in(t, tw)]
@@ -391,7 +408,7 @@ def kfmt(n):
     return "%dk" % round(n / 1000) if n >= 10000 else "%.1fk" % (n / 1000) if n >= 1000 else str(n)
 
 
-THRESHOLD = 30
+THRESHOLD = 38            # a typical day: 3 to 7 picks, about 5 (10 days, Nov 30 - Dec 11 2026)
 
 
 def choose(scored, taste):
@@ -427,6 +444,110 @@ def score_day(items, circle, taste):
 def day_items(day):
     """A day's hep-th announcement with its cross-lists, from the arXiv API."""
     return L.api_day("hep-th", day, True)
+
+
+def learn(lib, circle, taste):
+    """What the swipes teach (swipes.json, written by the app): an author of a paper added counts +1, of one passed
+    on -1; the references of papers added count like the library's, those of papers passed on against. Authors in
+    taste.json's "forget" are left out."""
+    sw = lib.read("swipes.json", {})
+    ids = [i for i, x in sw.items() if x.get("v") in ("add", "no")]
+    recs = by_arxiv(ids) if ids else {}
+    forget, me = set(taste.get("forget", [])), set(circle.get("meKeys", []))
+    people, plus, minus = {}, {}, {}
+    for i in ids:
+        m, v = recs.get(i), 1 if sw[i]["v"] == "add" else -1
+        if not m:
+            continue
+        if len(m.get("authors", [])) <= BIG:
+            for a in m["authors"]:
+                k, bai, name = person(a)
+                if k not in me and k not in forget:
+                    p = people.setdefault(k, {"key": k, "name": show_name(name), "n": 0})
+                    p["n"] += v
+        side = plus if v > 0 else minus
+        for r in {recid(x.get("record")) for x in m.get("references", [])} - {None}:
+            side[r] = side.get(r, 0) + 1
+    circle["learned"] = {"people": {k: p for k, p in people.items() if p["n"]}, "plus": plus, "minus": minus}
+
+
+def level(s, picks):
+    return 2 if s["id"] in picks or s["score"] >= THRESHOLD else 1 if s["score"] >= 12 and s["why"] else 0
+
+
+def publish(lib, picks):
+    """picks.json's cards drawn (titles and abstracts with their formulas, as feed.json's), and written."""
+    cards = [c for d in picks["days"] for c in d["items"].values()]
+    htmls, cache, css = L.math_html([L.tex_text(c["title"]) for c in cards] + [L.tex_text(c["abstract"]) for c in cards])
+    for k, c in enumerate(cards):
+        c["titleHtml"], c["abstractHtml"] = htmls[k], htmls[len(cards) + k]
+    picks["math"] = {"cache": cache, "css": css}
+    lib.write("picks.json", picks)
+
+
+def today(lib, me=None, day=None, force=False, push=False):
+    """The newest announcement's picks (or DAY's), into picks.json. Waits (writes nothing) while INSPIRE has less
+    than 80% of the day's papers, up to 16 hours after the announcement; a day already complete is left as it is."""
+    had_taste = lib.read("taste.json", None) is not None
+    taste = taste_of(lib, me)
+    circle = lib.read("circle.json", None)
+    if (not circle or circle.get("me") != taste["me"] or
+            (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(circle["built"])).days >= CIRCLE_DAYS):
+        circle = build_circle(lib, taste)
+    if not had_taste:          # the first time: following the coauthors of two papers or more
+        taste["follow"] = [{"name": show_name(p["name"]), "key": k} for k, p in
+                           sorted(circle["people"].items(), key=lambda kv: -kv[1].get("co", 0)) if p.get("co", 0) >= 2]
+        lib.write("taste.json", taste)
+    picks = lib.read("picks.json", {"days": []})
+    cross = taste.get("crossLists", True)
+    due, listed = L.last_announcement()
+    if day:
+        iso, items = day.isoformat(), L.api_day("hep-th", day, cross)
+    else:
+        iso = listed.isoformat()
+        have = next((d for d in picks["days"] if d["day"] == iso), None)
+        if have and have.get("complete") and not force:
+            L.say("picks: %s is done" % iso)
+            return
+        got, items = L.listing_new("hep-th", cross)
+        if got != iso:
+            L.say("picks: arXiv's list is of %s, not yet %s" % (got, iso))
+            return
+    learn(lib, circle, taste)
+    scored, chosen = score_day(items, circle, taste)
+    lib.write("circle.json", circle)
+    have = sum(s["inspire"] for s in scored)
+    complete = have >= 0.8 * len(scored)
+    late = datetime.datetime.now(datetime.timezone.utc) - due > datetime.timedelta(hours=16)
+    if not (complete or late or force or day):
+        L.say("picks: INSPIRE has %d of the %d papers of %s; waiting" % (have, len(scored), iso))
+        if push:
+            L.push(lib, "Picks: waiting for INSPIRE (%s)" % iso)
+        return
+    # a day written before (incomplete): picks already swiped stay, first
+    sw = lib.read("swipes.json", {})
+    old = next((d for d in picks["days"] if d["day"] == iso), {"picks": [], "items": {}})
+    kept = [i for i in old["picks"] if i in sw]
+    hi = taste.get("perDay", [3, 7])[1]
+    chosen = (kept + [i for i in chosen if i not in kept])[:max(hi, len(kept))]
+    meta = {i["id"]: i for i in items}
+    entry = {"day": iso, "complete": complete, "picks": chosen,
+             "papers": {s["id"]: {"score": s["score"], "level": level(s, chosen), "type": s["type"],
+                                  "why": [w for w in s["why"] if w[0] != "pending"][:4]} for s in scored},
+             "items": {}}
+    for i in chosen:
+        m = meta.get(i) or old["items"].get(i)
+        entry["items"][i] = {k: m.get(k) for k in ("title", "authors", "abstract", "type", "category")}
+    days = [d for d in picks["days"] if d["day"] != iso] + [entry]
+    days.sort(key=lambda d: d["day"], reverse=True)
+    picks["days"] = days[:PICKS_DAYS]
+    people = sorted(circle["learned"]["people"].values(), key=lambda p: (-abs(p["n"]), p["name"]))
+    picks["learned"] = people[:40]
+    picks["updated"] = L.now()
+    publish(lib, picks)
+    L.say("picks: %s, %d of %d papers (%d in INSPIRE): %s" % (iso, len(chosen), len(scored), have, ", ".join(chosen)))
+    if push:
+        L.push(lib, "Picks: %s" % iso)
 
 
 def dry(lib, n, out, library_before=None, me=None):
@@ -465,6 +586,9 @@ def main():
     ap.add_argument("--push", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("circle")
+    t = sub.add_parser("today")
+    t.add_argument("--day", help="an earlier announcement day (YYYY-MM-DD) instead of the newest")
+    t.add_argument("--force", action="store_true", help="write the day even if INSPIRE lacks many of its papers")
     d = sub.add_parser("dry")
     d.add_argument("n", type=int)
     d.add_argument("-o", "--out", required=True)
@@ -473,6 +597,8 @@ def main():
     lib = L.Library(a.library)
     if a.cmd == "circle":
         lib.write("circle.json", build_circle(lib, taste_of(lib, a.me)))
+    elif a.cmd == "today":
+        today(lib, a.me, datetime.date.fromisoformat(a.day) if a.day else None, a.force, a.push)
     elif a.cmd == "dry":
         dry(lib, a.n, a.out, a.library_before, a.me)
 
