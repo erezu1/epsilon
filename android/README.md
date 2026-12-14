@@ -16,17 +16,21 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   library once inside the app (Settings, as on the web). "Forget the token" there forgets it here too.
 - **The morning notification**: at 08:30, or the time chosen (WorkManager, inexact) the app reads `picks.json` and `swipes.json`
   from the library repo (GitHub's contents API, raw). When the newest day is newer than the last one it told
-  about, and some of its picks have no swipe yet, it posts "N picks for you", the first pick's title as the
-  text, and up to five titles when expanded (TeX in titles turned into plain text: AdS$_3$ as AdS₃). Tapping it
-  opens Explore, where the picks' deck is. While picks.json has no new day yet, it tries again every 30 minutes
+  about, and some of its picks have no swipe yet, it posts one notification per such pick (at most 10, best
+  first): its title (TeX turned into plain text: AdS$_3$ as AdS₃), its strongest reason as the text ("27 references
+  in common"; no reason: the authors), the authors and every reason when expanded; only the first makes a sound.
+  Tapping one opens Explore at that paper with its abstract open (the web app's `?v=new&a=<arXiv id>`, or, the
+  page already open, its `L2M_showNew`). With two or more they are grouped under "N picks for you", which opens
+  Explore at the top, where the picks' deck is (all of them, past 10 too). While picks.json has no new day yet, it tries again every 30 minutes
   until 3 h 30 min after the morning time (08:30 -> 12:00; never past midnight), then waits for the next morning
   (weekends simply find nothing new). GitHub runs the library's scheduled jobs late by hours some days, or not at
   all, so a morning run that finds no new day on a Monday to Friday starts the `picks.yml` and `feed.yml` workflows
   itself (GitHub's API, the same token; at most once in 25 minutes; a failure is only logged). The same day's alerts (picks.json's `alerts`: papers by a really famous
   author, picked or not) each get a notification of their own on the "Famous names" channel (high importance),
   "New paper by Lance J. Dixon" ("A and B"; "A, B and others"), the paper's title as the text and the authors when
-  expanded, unless swiped "no"; at most 5 a day, then one "N more papers by famous names". They and the picks
-  are one group; each alert's notification id comes from its arXiv id, so a rerun replaces rather than repeats it.
+  expanded, unless swiped "no"; at most 5 a day, then one "N more papers by famous names". Tapping one opens Explore
+  at its paper, as a pick's does; a pick with an alert gets only the alert (unless "Famous names" is off). They and
+  the picks are one group; each notification's id comes from its arXiv id, so a rerun replaces rather than repeats it.
   Turn them off in Android's settings for the app (the channel), or with taste.json's `alerts: false`. Without a network it waits
   for one. Channel: "Daily picks". The schedule survives reboots (WorkManager) and updates of the app.
 - **"Morning time"**: long-press the app's icon for this shortcut: the system's time picker on the time now

@@ -11,10 +11,47 @@ data class DayPicks(
     val day: String,
     val undecided: List<String>,
     val titles: List<String>,
-    val alerts: List<Alert> = emptyList()
+    val alerts: List<Alert> = emptyList(),
+    val cards: List<Pick> = emptyList()
 ) {
     val count: Int get() = undecided.size
     val heading: String get() = if (count == 1) "1 pick for you" else "$count picks for you"
+
+    /**
+     * The picks with a notification of their own, best first: at most [Pick.MAX_A_DAY], and not one whose alert is
+     * shown (its "New paper by" notification already opens it); [alertsShown] false (the "Famous names" channel off):
+     * every pick.
+     */
+    fun ownNotifications(alertsShown: Boolean): List<Pick> {
+        val alerted = if (alertsShown) alerts.take(Alert.MAX_A_DAY).map { it.id }.toSet() else emptySet()
+        return cards.filter { it.id !in alerted }.take(Pick.MAX_A_DAY)
+    }
+}
+
+/** A pick with no swipe yet, as its own notification tells it: its title, authors and the reasons it was picked. */
+data class Pick(val id: String, val title: String, val authors: List<String>, val why: List<String>) {
+    /** The notification's line: the strongest reason, else the authors. */
+    val line: String get() = why.firstOrNull() ?: authorsLine
+
+    /** Expanded: the authors (up to eight), then every reason, one a line. */
+    val details: String get() = (listOf(authorsLine) + why).filter { it.isNotEmpty() }.joinToString("\n")
+
+    val authorsLine: String get() =
+        if (authors.size <= Alert.MAX_AUTHORS) authors.joinToString(", ")
+        else authors.take(Alert.MAX_AUTHORS).joinToString(", ") + " and ${authors.size - Alert.MAX_AUTHORS} others"
+
+    /** Its own notification, the same on every run (a rerun replaces it rather than adding one). */
+    val notificationId: Int get() = notificationId(id)
+
+    companion object {
+        /** Picks a day with a notification each; the rest are in Explore's deck (the group's summary opens it). */
+        const val MAX_A_DAY = 10
+
+        fun notificationId(arxivId: String): Int {
+            val h = ("pick:" + arxivId).hashCode()
+            return if (h in 0..99) h + 100 else h           // (1 to 99: the app's other notifications)
+        }
+    }
 }
 
 /** A paper by a really famous author (picks.json's day `alerts`), with its card's title and authors. */
@@ -80,6 +117,14 @@ object Picks {
         val titles = undecided.map { id ->
             plainTitle(items?.optJSONObject(id)?.optString("title").orEmpty()).ifEmpty { "arXiv:$id" }
         }
+        val papers = d.optJSONObject("papers")
+        val cards = undecided.mapIndexed { i, id ->
+            val why = papers?.optJSONObject(id)?.optJSONArray("why")
+            val reasons = if (why == null) emptyList() else (0 until why.length()).mapNotNull { j ->
+                why.optJSONArray(j)?.optString(1)?.trim()?.takeIf { it.isNotEmpty() }   // ([kind, text])
+            }
+            Pick(id, titles[i], strings(items?.optJSONObject(id)?.optJSONArray("authors")), reasons)
+        }
         val alerts = ArrayList<Alert>()
         val list = d.optJSONArray("alerts")             // (absent: none)
         if (list != null) for (i in 0 until list.length()) {
@@ -92,13 +137,23 @@ object Picks {
             val authors = strings(card?.optJSONArray("authors")).ifEmpty { names }
             alerts.add(Alert(id, names.ifEmpty { authors.take(1) }, title, authors))
         }
-        return DayPicks(d.optString("day"), undecided, titles, alerts)
+        return DayPicks(d.optString("day"), undecided, titles, alerts, cards)
     }
 
     private fun strings(a: org.json.JSONArray?): List<String> {
         if (a == null) return emptyList()
         return (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() }
     }
+
+    /**
+     * The web app's address for Explore at a paper, its abstract open (app.js showAsked: ?v=new&a=<arXiv id>), after
+     * its base; null for an id the page would not take.
+     */
+    fun exploreAt(id: String): String? =
+        if (PAPER_ID.matches(id)) "?v=new&a=" + java.net.URLEncoder.encode(id, "UTF-8") else null
+
+    /** An arXiv id as the page takes it (app.js askedId): new style, or old style with its archive. */
+    val PAPER_ID = Regex("""[\w./-]{4,40}""")
 
     /** One name; "A and B"; "A, B and others". */
     fun joinNames(names: List<String>): String = when (names.size) {

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_EXPLORE = "explore"
+        const val EXTRA_PAPER = "paper"                   // an arXiv id: Explore at that paper, its abstract open
         private const val HOST = "erezu1.github.io"
         private const val BASE = "https://erezu1.github.io/epsilon/"
         private const val EXPLORE = BASE + "?v=new"          // the web app's own address for Explore (app.js wanted())
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, back)
         val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
-        if (!restored) web.loadUrl(if (intent?.getBooleanExtra(EXTRA_EXPLORE, false) == true) EXPLORE else BASE)
+        if (!restored) web.loadUrl(paperUrl(intent) ?: if (intent?.getBooleanExtra(EXTRA_EXPLORE, false) == true) EXPLORE else BASE)
         else back.isEnabled = web.canGoBack()
         maybeAskNotifications()
         Updates.onLaunch(this)                           // (a new version from GitHub: asked once per version)
@@ -296,10 +297,29 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript(CLICK_EXPLORE) { r -> if (r != "true") web.loadUrl(EXPLORE) }
     }
 
+    /** The web app's address for the paper a notification named (Picks.exploreAt); null when it names none. */
+    private fun paperUrl(i: Intent?): String? =
+        i?.getStringExtra(EXTRA_PAPER)?.let { Picks.exploreAt(it) }?.let { BASE + it }
+
+    /** Explore at the paper: the open page asked (app.js L2M_showNew, no reload), else its address loaded. */
+    private fun openPaper(id: String, url: String) {
+        if (!pageReady) {
+            web.loadUrl(url)
+            return
+        }
+        // (the id is checked by Picks.PAPER_ID: letters, digits, '.', '/', '-' and '_' only, safe in a JS string)
+        web.evaluateJavascript("(function(){return !!(window.L2M_showNew && L2M_showNew('$id'))})()") { r ->
+            if (r != "true") web.loadUrl(url)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_EXPLORE, false)) openExplore()
+        val url = paperUrl(intent)
+        val id = intent.getStringExtra(EXTRA_PAPER)
+        if (url != null && id != null) openPaper(id, url)
+        else if (intent.getBooleanExtra(EXTRA_EXPLORE, false)) openExplore()
     }
 
     private fun maybeAskNotifications() {

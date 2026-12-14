@@ -13,8 +13,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 /**
- * The morning's notifications: "N picks for you" on the "Daily picks" channel, one per paper by a really famous
- * author on "Famous names" (high importance), all in one group, tapping each opening Explore.
+ * The morning's notifications: one per pick on the "Daily picks" channel and one per paper by a really famous author
+ * on "Famous names" (high importance), all in one group under "N picks for you"; tapping a paper's opens Explore at
+ * that paper, its abstract open, and the group's (or any other) opens Explore at the top, where the picks' deck is.
  */
 object Notify {
     const val CHANNEL = "daily-picks"
@@ -49,24 +50,41 @@ object Notify {
         return PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    /** The day's notifications: its picks (when some are undecided), its alerts, and the group's summary. */
-    fun morning(ctx: Context, dp: DayPicks) {
-        var shown = 0
-        if (dp.count > 0) { picks(ctx, dp); shown++ }
-        shown += alerts(ctx, dp.alerts)
-        if (shown >= 2) summary(ctx, dp)
+    /** Tapping opens Explore at this paper, its abstract open (each its own request code: its own extra). */
+    private fun openPaper(ctx: Context, id: String, requestCode: Int): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_EXPLORE, true)
+            .putExtra(MainActivity.EXTRA_PAPER, id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(ctx, requestCode, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun picks(ctx: Context, dp: DayPicks) {
-        val style = NotificationCompat.InboxStyle().setBigContentTitle(dp.heading)
-        dp.titles.take(MAX_LINES).forEach { style.addLine(it) }
-        if (dp.count > MAX_LINES) style.setSummaryText("+${dp.count - MAX_LINES} more")
-        post(ctx, ID, NotificationCompat.Builder(ctx, CHANNEL)
-            .setContentTitle(dp.heading)
-            .setContentText(dp.titles.firstOrNull().orEmpty())
-            .setStyle(style)
-            .setNumber(dp.count)
-            .setGroup(GROUP))
+    /** Whether the "Famous names" channel is on (off: its papers get a pick's notification when they are picks). */
+    private fun famousOn(ctx: Context): Boolean =
+        NotificationManagerCompat.from(ctx).getNotificationChannelCompat(CHANNEL_FAMOUS)?.importance
+            .let { it == null || it != NotificationManagerCompat.IMPORTANCE_NONE }
+
+    /** The day's notifications: its picks (those undecided), its alerts, and the group's summary. */
+    fun morning(ctx: Context, dp: DayPicks) {
+        val famous = famousOn(ctx)                       // (off: Android would drop the alerts; not counted)
+        var shown = if (famous) alerts(ctx, dp.alerts) else 0
+        shown += picks(ctx, dp, famous, sound = shown == 0)
+        if (shown >= 2) summary(ctx, dp, famous)
+    }
+
+    /** One notification per pick (see [DayPicks.ownNotifications]), the first with the channel's sound; how many. */
+    private fun picks(ctx: Context, dp: DayPicks, famous: Boolean, sound: Boolean): Int {
+        val own = dp.ownNotifications(famous)
+        own.forEachIndexed { i, p ->
+            post(ctx, p.notificationId, NotificationCompat.Builder(ctx, CHANNEL)
+                .setContentTitle(p.title)
+                .setContentText(p.line)
+                .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(p.title).bigText(p.details))
+                .setSilent(!(sound && i == 0))
+                .setOnlyAlertOnce(true)
+                .setGroup(GROUP), openPaper(ctx, p.id, p.notificationId))
+        }
+        return own.size
     }
 
     /** One notification per alert (at most [Alert.MAX_A_DAY]), then one for the rest; how many were posted. */
@@ -79,7 +97,7 @@ object Notify {
                 .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(a.heading).bigText(a.title + "\n" + a.authorsLine))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setOnlyAlertOnce(true)
-                .setGroup(GROUP))
+                .setGroup(GROUP), openPaper(ctx, a.id, a.notificationId))
             n++
         }
         val more = Alert.moreHeading(alerts)
@@ -99,11 +117,13 @@ object Notify {
     }
 
     /** The group's summary (Android shows the group under it); silent, its children make the sound. */
-    private fun summary(ctx: Context, dp: DayPicks) {
+    private fun summary(ctx: Context, dp: DayPicks, famous: Boolean) {
         val lines = ArrayList<String>()
-        if (dp.count > 0) lines.add(dp.heading)
-        dp.alerts.take(Alert.MAX_A_DAY).forEach { lines.add(it.heading) }
-        Alert.moreHeading(dp.alerts)?.let { lines.add(it) }
+        if (dp.count > 0) lines.add(dp.heading + if (dp.count > Pick.MAX_A_DAY) " (the deck has them all)" else "")
+        if (famous) {
+            dp.alerts.take(Alert.MAX_A_DAY).forEach { lines.add(it.heading) }
+            Alert.moreHeading(dp.alerts)?.let { lines.add(it) }
+        }
         val style = NotificationCompat.InboxStyle()
         lines.forEach { style.addLine(it) }
         post(ctx, ID_SUMMARY, NotificationCompat.Builder(ctx, CHANNEL)
@@ -131,10 +151,10 @@ object Notify {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)))
     }
 
-    private fun post(ctx: Context, id: Int, b: NotificationCompat.Builder) {
+    private fun post(ctx: Context, id: Int, b: NotificationCompat.Builder, open: PendingIntent? = null) {
         if (!allowed(ctx)) return
         b.setSmallIcon(R.drawable.ic_stat_epsilon)
-            .setContentIntent(openExplore(ctx))
+            .setContentIntent(open ?: openExplore(ctx))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setShowWhen(true)
