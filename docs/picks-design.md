@@ -141,6 +141,11 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 - E4. A control at the top of the Explore list: "arXiv order | For you first" (the app's segmented control).
   "For you first" orders each day's papers by score, highest first; arXiv order is the default; the choice is kept
   on the device.
+- E5. Explore's address `?v=new&a=<arXiv id>` opens Explore at that paper: its day shown, the row brought under the bar
+  and its date (a smooth scroll; a far one jumps to within a screen first), then its abstract slides open as a tap on
+  its title opens it. A paper not in the lists yet waits for the fresh lists; still missing then, Explore stays as it
+  is. The address becomes `?v=new` (a reload does not do it again). The Android app's notifications use it, or, the
+  page already open, `window.L2M_showNew(id)`.
 
 ## The Taste tab (Settings)
 

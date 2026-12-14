@@ -696,6 +696,7 @@ l2m-math { display: inline; }
 a.lib-title { color: var(--ink); }
 .app-bad { color: var(--error); }
 .app-feed .app-paper { display: block; padding: 0.85rem 0; }
+.app-feed .app-paper { scroll-margin-top: calc(var(--l2m-bar-h, 64px) + 2.6rem); }   /* brought into view (?v=new&a=): under the bar and its pinned date */
 .app-paper-head { display: flex; gap: 10px; align-items: flex-start; }
 .app-act { margin: -4px -6px 0 0; }
 .app-add-btn { color: var(--link); background: var(--bar-hover); }

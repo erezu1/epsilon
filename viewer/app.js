@@ -5,7 +5,7 @@
 //   - the private GitHub repo made for the library (erezu1/epsilon-library), read through GitHub's API with a
 //     token the reader types into Settings; it is stored on this device only. Converting a paper starts
 //     the repo's "convert" workflow; the paper appears in the library a few minutes later.
-// Addresses: ./ (library), ?v=new (new papers), ?p=<key> (a paper, #id for a place in it).
+// Addresses: ./ (library), ?v=new (new papers; &a=<arXiv id>: at that paper, its abstract open), ?p=<key> (a paper, #id for a place in it).
 (function () {
   "use strict";
   var main = document.querySelector("main");
@@ -3167,7 +3167,75 @@
     });
     // a date pinned under the bar joins it: one glass block, the shadow under the date
     listenJoin("app:new");
+    showAsked();
   }
+  // ---------------------------------------------------------------- a paper asked for: ?v=new&a=<arXiv id>
+  // The Android app's notifications open Explore at their paper: its row brought under the bar (and its day, if
+  // Explore showed fewer), then its abstract slid open as a tap on its title opens it. A paper not in the lists yet
+  // waits for the fresh ones (the morning's day may come only with them); still missing then, Explore stays as it is.
+  function askedId(a) { return a && /^[\w.\/-]{4,40}$/.test(a) ? a : null; }
+  var asked = (function () { try { return askedId(new URLSearchParams(location.search).get("a")); } catch (e) { return null; } })();
+  var askedFresh = false;                    // the fresh lists are in: a paper still missing is not coming
+  var askedGo = null;                        // the paper on its way into view (a redraw meanwhile: put back at once)
+  function askedRow(k) {
+    var q = "p:" + k;
+    return pane("app:new").querySelector('li.app-paper[data-k="' + (window.CSS && CSS.escape ? CSS.escape(q) : q) + '"]');
+  }
+  function showAsked() {
+    if (askedGo) { var r0 = askedRow(askedGo); if (r0) r0.scrollIntoView({block: "start"}); return; }
+    if (!asked || current !== "app:new" || !feed) return;
+    var k = arxivKey(asked);
+    if (!askedRow(k)) {
+      var item = (feed.items || []).filter(function (i) { return arxivKey(i.id) === k; })[0];
+      if (item) {
+        var days = {};
+        (feed.items || []).forEach(function (i) { days[i.announced] = 1; });
+        var need = Object.keys(days).sort().reverse().indexOf(item.announced) + 1;
+        if (need > daysShown) { daysShown = need; renderNew(); return; }     // (drawn again, it asks again)
+      }
+      if (askedFresh) asked = null;
+      return;
+    }
+    asked = null;
+    askedGo = k;
+    var pe = pane("app:new").parentNode;
+    var reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(function () {                 // (the page settled first: the deck in, the fonts)
+      var row = askedRow(k), from = pe.scrollTop, opened = false;
+      if (!row || current !== "app:new") { askedGo = null; return; }
+      function open() {
+        if (opened) return;
+        opened = true;
+        askedGo = null;
+        pe.removeEventListener("scrollend", ended);
+        var r = askedRow(k), abs = r && r.querySelector(".app-abs");    // (the row drawn again meanwhile: the new one)
+        if (abs && abs.l2mToggle) abs.l2mToggle(true);
+        // near the list's end the row could not reach the top before its abstract made room: there once it has
+        if (r && !reduced) setTimeout(function () {
+          if (r.isConnected && r.getBoundingClientRect().bottom > pe.getBoundingClientRect().bottom) r.scrollIntoView({block: "start", behavior: "smooth"});
+        }, 380);
+      }
+      // where the row sits under the bar and its date (its scroll-margin), as far as the list can scroll
+      var at = row.getBoundingClientRect().top - pe.getBoundingClientRect().top - (parseFloat(getComputedStyle(row).scrollMarginTop) || 0);
+      var to = Math.max(0, Math.min(from + at, pe.scrollHeight - pe.clientHeight)), d = to - from;
+      if (Math.abs(d) < 2) { open(); return; }                              // (in place already: the abstract at once)
+      if (reduced) { pe.scrollTop = to; open(); return; }
+      if (Math.abs(d) > 2 * pe.clientHeight) pe.scrollTop = to - (d > 0 ? 1 : -1) * pe.clientHeight;   // (far: the last screen's way smoothly)
+      pe.addEventListener("scrollend", ended);
+      setTimeout(open, 1000);
+      pe.scrollTo({top: to, behavior: "smooth"});
+      function ended() { if (Math.abs(pe.scrollTop - to) < 2) open(); }   // (not the jump's own end)
+    }, 250);
+  }
+  // for the Android app, its page already open: true when the paper is taken on
+  window.L2M_showNew = function (id) {
+    asked = askedId(id);
+    askedFresh = false;
+    if (!asked) return false;
+    if (current !== "app:new") go("new"); else showAsked();
+    if (asked && src) refreshNow();          // (not found yet: the lists afresh, which ask again)
+    return true;
+  };
   function home() {
     closePanel("jump");
     searching(false);
@@ -3229,6 +3297,8 @@
       checkApp();
       feedDue();
       picksDue();
+      askedFresh = true;
+      showAsked();
       return pullReading().then(function () { if ((changed || listState() !== order) && isPage(current)) refresh(); });
     }, function () { checkApp(); });
   }
@@ -3918,7 +3988,7 @@
         history.pushState({l2mPaper: k}, "", k === "app:new" ? "?v=new" : "?p=" + encodeURIComponent(k) + hash);
         if (k === "app:new") newAboveLibrary = true; else fromList = true;
       } else {
-        history.replaceState(Object.assign({}, history.state || {}, {l2mPaper: k}), "");
+        history.replaceState(Object.assign({}, history.state || {}, {l2mPaper: k}), "", k === "app:new" && asked ? "?v=new" : undefined);
       }
     } catch (e) {}
     show(k);
@@ -3936,6 +4006,8 @@
       }
       feedDue();
       picksDue();
+      askedFresh = true;
+      showAsked();
       return pullReading().then(function () {
         if ((changed || listState() !== order) && isPage(current)) refresh();
       });
