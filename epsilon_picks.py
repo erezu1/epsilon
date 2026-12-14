@@ -571,6 +571,14 @@ def today(lib, me=None, day=None, force=False, push=False):
         L.push(lib, "Picks: %s" % iso)
 
 
+def due(lib):
+    """Whether a run has work: the newest announcement's day not yet complete in picks.json (checked before the
+    workflow installs anything, so that its many runs cost seconds once the day is done)."""
+    _, listed = L.last_announcement()
+    have = next((d for d in lib.read("picks.json", {"days": []})["days"] if d["day"] == listed.isoformat()), None)
+    return not (have and have.get("complete"))
+
+
 def dry(lib, n, out, library_before=None, me=None):
     taste = taste_of(lib, me)
     circle = build_circle(lib, taste, library_before)
@@ -607,6 +615,7 @@ def main():
     ap.add_argument("--push", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("circle")
+    sub.add_parser("due", help="due=true or due=false (for GITHUB_OUTPUT)")
     t = sub.add_parser("today")
     t.add_argument("--day", help="an earlier announcement day (YYYY-MM-DD) instead of the newest")
     t.add_argument("--force", action="store_true", help="write the day even if INSPIRE lacks many of its papers")
@@ -620,6 +629,8 @@ def main():
         lib.write("circle.json", build_circle(lib, taste_of(lib, a.me)))
     elif a.cmd == "today":
         today(lib, a.me, datetime.date.fromisoformat(a.day) if a.day else None, a.force, a.push)
+    elif a.cmd == "due":
+        print("due=" + ("true" if due(lib) else "false"))
     elif a.cmd == "dry":
         dry(lib, a.n, a.out, a.library_before, a.me)
 

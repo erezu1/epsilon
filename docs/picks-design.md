@@ -11,6 +11,11 @@ API key (the score runs free in GitHub Actions; a monthly review of the taste is
 The backend (`epsilon_picks.py`, run by the library's `picks.yml` workflow) writes `picks.json`, `circle.json`
 and, the first time, `taste.json`. The app writes `swipes.json` and `taste.json`. Nothing else writes them.
 
+The workflow starts after every feed run, every 20 minutes from 06:13 to 10:53 UTC on weekdays, from the app (D12)
+and from the Android app's morning check, because GitHub starts scheduled runs hours late or drops them (14 Dec
+2026: none ran). Its first step (`epsilon_picks.py due`) ends a run in seconds once the newest day is complete.
+The picks follow INSPIRE, which has a day's papers about 07:00–08:30 UTC.
+
 ### picks.json (written by the job; the app only reads it)
 
 ```json
