@@ -1,5 +1,6 @@
 package io.github.erezu1.epsilon
 
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -24,6 +25,20 @@ object Plan {
     fun nextMorning(now: ZonedDateTime, morning: LocalTime = DEFAULT_MORNING): ZonedDateTime {
         val today = now.toLocalDate().atTime(morning).atZone(now.zone)
         return if (now.isBefore(today)) today else now.toLocalDate().plusDays(1).atTime(morning).atZone(now.zone)
+    }
+
+    /** Not more often than this does a scheduled run start the library's jobs. */
+    val DISPATCH_EVERY: Duration = Duration.ofMinutes(25)
+
+    /**
+     * Whether a scheduled run that found no new day starts the library's picks and feed jobs itself (GitHub's own
+     * schedule runs late by hours, or not at all): on a local Monday to Friday, and at most once in 25 minutes
+     * ([lastAtMs]: the last time, 0 for never; a clock set back counts as long ago).
+     */
+    fun dispatchDue(now: ZonedDateTime, lastAtMs: Long): Boolean {
+        if (now.dayOfWeek == DayOfWeek.SATURDAY || now.dayOfWeek == DayOfWeek.SUNDAY) return false
+        val ms = now.toInstant().toEpochMilli()
+        return lastAtMs <= 0 || ms < lastAtMs || ms - lastAtMs >= DISPATCH_EVERY.toMillis()
     }
 
     /** The run after one at [now] that found a new day ([foundNew]) or not. */

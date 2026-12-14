@@ -23,6 +23,7 @@ object Notify {
     private const val ID = 1
     private const val ID_SUMMARY = 3
     private const val ID_MORE = 4
+    private const val ID_NOTE = 5
     const val MAX_LINES = 5
 
     fun createChannel(ctx: Context) {
@@ -117,6 +118,14 @@ object Notify {
     /** A plain message (for "Check picks now": nothing new, or what went wrong). */
     fun message(ctx: Context, title: String, text: String) {
         post(ctx, ID, NotificationCompat.Builder(ctx, CHANNEL)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)))
+    }
+
+    /** A message of its own, beside the picks (for "Check picks now": no new day yet, the jobs asked for). */
+    fun note(ctx: Context, title: String, text: String) {
+        post(ctx, ID_NOTE, NotificationCompat.Builder(ctx, CHANNEL)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)))

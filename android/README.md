@@ -20,7 +20,9 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   text, and up to five titles when expanded (TeX in titles turned into plain text: AdS$_3$ as AdS₃). Tapping it
   opens Explore, where the picks' deck is. While picks.json has no new day yet, it tries again every 30 minutes
   until 3 h 30 min after the morning time (08:30 -> 12:00; never past midnight), then waits for the next morning
-  (weekends simply find nothing new). The same day's alerts (picks.json's `alerts`: papers by a really famous
+  (weekends simply find nothing new). GitHub runs the library's scheduled jobs late by hours some days, or not at
+  all, so a morning run that finds no new day on a Monday to Friday starts the `picks.yml` and `feed.yml` workflows
+  itself (GitHub's API, the same token; at most once in 25 minutes; a failure is only logged). The same day's alerts (picks.json's `alerts`: papers by a really famous
   author, picked or not) each get a notification of their own on the "Famous names" channel (high importance),
   "New paper by Lance J. Dixon" ("A and B"; "A, B and others"), the paper's title as the text and the authors when
   expanded, unless swiped "no"; at most 5 a day, then one "N more papers by famous names". They and the picks
@@ -31,7 +33,8 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   chosen (08:30 at first); Set moves the next check to that time ("Morning check at 7:45").
 - **"Check picks now"**: the other shortcut there. It checks at once and always says what it
   found (the picks and the famous names' papers, "No picks left to decide", or what went wrong), without waiting
-  for the morning.
+  for the morning. With no new day it starts the two workflows too (any day, no 25-minute limit) and says so: the
+  picks come once INSPIRE has the day's papers (usually 8–9:30 in Amsterdam).
 - On first launch (Android 13 and later) it asks to allow notifications, with one sentence on why.
 - **Updates**: the app looks at this repo's public releases (GitHub's API, no token) in the morning run (at most
   once in 20 hours) and at launch (when the last look is over 12 hours old); failures are silent. A release tagged

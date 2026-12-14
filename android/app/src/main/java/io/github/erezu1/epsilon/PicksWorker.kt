@@ -66,16 +66,42 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val state = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
         val last = state.getString(KEY_LAST_DAY, "").orEmpty()
         val isNew = day != null && day.day > last
+        // no new day yet: GitHub's own schedule is late by hours some days, so the jobs are started from here
+        // (a scheduled run: Monday to Friday, at most once in 25 minutes, failures only logged; "Check picks now": always)
+        var asked: String? = null
+        if (!isNew && (manual || Plan.dispatchDue(ZonedDateTime.now(), state.getLong(KEY_DISPATCHED, 0)))) {
+            state.edit { putLong(KEY_DISPATCHED, System.currentTimeMillis()) }
+            asked = startJobs(conn)
+        }
         if (day != null && (isNew || manual)) {
-            if (day.count == 0 && manual) Notify.message(ctx, "No picks left to decide", "All of ${day.day}'s picks have a swipe.")
+            if (day.count == 0 && manual) Notify.message(ctx, "No picks left to decide",
+                "All of ${day.day}'s picks have a swipe." + (asked?.let { " $it" } ?: ""))
             Notify.morning(ctx, day)                     // the picks (if any undecided) and the famous names' papers
+            if (manual && !isNew && day.count > 0 && asked != null) Notify.note(ctx, "No new picks yet", "The newest are ${day.day}'s. $asked")
             if (isNew) state.edit { putString(KEY_LAST_DAY, day.day) }
         } else if (manual) {
-            Notify.message(ctx, "No picks yet", "picks.json has no days yet.")
+            Notify.message(ctx, "No picks yet", "picks.json has no days yet." + (asked?.let { " $it" } ?: ""))
         }
         Log.i(TAG, "picks: newest ${day?.day}, ${day?.count} undecided, ${day?.alerts?.size} alerts, last told $last, new $isNew, manual $manual")
         if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew, morning))
         Result.success()
+    }
+
+    /**
+     * Starts the library's picks and feed workflows; the sentence "Check picks now" adds to its message. A failure is
+     * only logged (a scheduled run never tells of it).
+     */
+    private fun startJobs(conn: Library.Conn): String {
+        var picksWhy: String? = null
+        for (w in listOf("picks.yml", "feed.yml")) {
+            val code = try { GitHub.dispatch(conn, w) } catch (e: IOException) { Log.w(TAG, "dispatch $w", e); -1 }
+            if (code == 204) Log.i(TAG, "dispatch $w: started")
+            else {
+                Log.w(TAG, "dispatch $w: $code")
+                if (w == "picks.yml") picksWhy = if (code < 0) "no answer" else "error $code"
+            }
+        }
+        return if (picksWhy == null) ASKED else "Could not ask GitHub to make the newest picks ($picksWhy)."
     }
 
     /** A failure worth trying again soon (no answer, GitHub's 5xx): WorkManager's backoff, a few times. */
@@ -104,6 +130,9 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         const val STATE = "state"
         const val KEY_LAST_DAY = "lastDay"
         private const val KEY_MORNING = "morningMinutes"
+        private const val KEY_DISPATCHED = "dispatchedAt"
+        private const val ASKED = "Asked GitHub to make the newest picks; they come once INSPIRE has the day's papers " +
+            "(usually 8–9:30 in Amsterdam)."
         private const val MAX_ATTEMPTS = 6
 
         private fun request(delay: Duration, manual: Boolean) = OneTimeWorkRequestBuilder<PicksWorker>()
