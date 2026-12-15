@@ -486,7 +486,9 @@ def learn(lib, circle, taste):
         side = plus if v > 0 else minus
         for r in {recid(x.get("record")) for x in m.get("references", [])} - {None}:
             side[r] = side.get(r, 0) + 1
-    circle["learned"] = {"people": {k: p for k, p in people.items() if p["n"]}, "plus": plus, "minus": minus}
+    # (sorted: the sets above come in any order, and a run that learns nothing must not change the file)
+    circle["learned"] = {"people": {k: p for k, p in people.items() if p["n"]},
+                         "plus": dict(sorted(plus.items())), "minus": dict(sorted(minus.items()))}
 
 
 def level(s, picks):
