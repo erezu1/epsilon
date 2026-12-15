@@ -525,14 +525,22 @@ def listing_day(cat, day, cross):
     return out
 
 
-def listing_new(cat, cross):
+def listing_new(cat, cross, want=None):
     """The newest announcement of a category, from https://arxiv.org/list/<cat>/new: up from the announcement
-    (20:00 US Eastern), when the RSS feed comes only at midnight. Returns (day, items)."""
-    page = http_get("https://arxiv.org/list/%s/new?skip=0&show=2000" % cat).decode("utf-8", "replace")
-    m = re.search(r"Showing new listings for \w+, (\d{1,2} \w+ \d{4})", page)
-    if not m:
-        raise ValueError("no day on arXiv's /new page of %s" % cat)
-    day = datetime.datetime.strptime(m.group(1), "%d %B %Y").date().isoformat()
+    (20:00 US Eastern), when the RSS feed comes only at midnight. Returns (day, items).
+
+    arXiv's cache (Fastly) can hand out the page for hours after the next announcement (15 Dec 2026: Monday's list
+    to GitHub's machines until about 09:00 UTC, while INSPIRE had Tuesday's papers at 07:00). So when the page is of
+    a day before WANT (the day the last announcement lists), it is asked for once more past the cache (an address
+    the cache has not seen), which arXiv answers itself."""
+    url = "https://arxiv.org/list/%s/new?skip=0&show=2000" % cat
+    page = http_get(url).decode("utf-8", "replace")
+    day = listing_day_of(page, cat)
+    if want and day < want:
+        page = http_get(url + "&fresh=%d" % time.time()).decode("utf-8", "replace")
+        fresh = listing_day_of(page, cat)
+        say("  %s: arXiv's cached /new page was of %s; asked past the cache: %s" % (cat, day, fresh))
+        day = fresh
     heads = [(h.start(), h.group(1).strip()) for h in re.finditer(r"<h3>([^<(]+)", page)]
     out = []
     for k, (a, head) in enumerate(heads):
@@ -553,6 +561,14 @@ def listing_new(cat, cross):
     if not any(i["type"] == "new" for i in out) and "New submissions" in page:
         raise ValueError("arXiv's /new page of %s could not be read" % cat)
     return day, out
+
+
+def listing_day_of(page, cat):
+    """The day an arXiv /new page lists (ISO)."""
+    m = re.search(r"Showing new listings for \w+, (\d{1,2} \w+ \d{4})", page)
+    if not m:
+        raise ValueError("no day on arXiv's /new page of %s" % cat)
+    return datetime.datetime.strptime(m.group(1), "%d %B %Y").date().isoformat()
 
 
 def rss_new(cat, kinds):
@@ -656,7 +672,7 @@ def fetch_feed(lib, before=None):
             continue
         # the newest day: from arXiv's /new page (there from the announcement on), else from the RSS feed
         try:
-            announced, got = listing_new(cat, cfg.get("crossLists"))
+            announced, got = listing_new(cat, cfg.get("crossLists"), listed.isoformat())
         except (urllib.error.URLError, ValueError) as e:
             say("  %s: the /new page failed (%s); reading the RSS feed" % (cat, e))
             announced, got = rss_new(cat, kinds)

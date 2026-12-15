@@ -14,7 +14,12 @@ and, the first time, `taste.json`. The app writes `swipes.json` and `taste.json`
 The workflow starts after every feed run, every 20 minutes from 06:13 to 10:53 UTC on weekdays, from the app (D12)
 and from the Android app's morning check, because GitHub starts scheduled runs hours late or drops them (14 Dec
 2026: none ran). Its first step (`epsilon_picks.py due`) ends a run in seconds once the newest day is complete.
-The picks follow INSPIRE, which has a day's papers about 07:00–08:30 UTC.
+The day is written as soon as arXiv lists it, incomplete (`complete: false`): only the papers from the threshold up,
+those not in INSPIRE yet scored by their names; each later run adds what INSPIRE brings (INSPIRE has most of a day's
+papers about 07:00–08:30 UTC, some days far fewer: 15 Dec 2026, 62 of 111 all day). A pick once written stays. The
+day is complete when INSPIRE has 80% of its papers, or 16 hours after the announcement; then the fewest asked for are
+added too. A run that changes nothing writes nothing. arXiv's /new page is read past arXiv's cache when the cached
+copy is of an older day (15 Dec 2026: Monday's list until about 09:00 UTC).
 
 ### picks.json (written by the job; the app only reads it)
 
@@ -55,7 +60,8 @@ The picks follow INSPIRE, which has a day's papers about 07:00–08:30 UTC.
 - `items`: the picks' cards in full (and the alerts' papers), so that a cross-list missing from feed.json (Explore may hide cross-lists)
   can still be shown. `titleHtml`/`abstractHtml` are drawn like feed.json's, with `math` like feed.json's `math`.
 - `learned`: what the swipes taught, per author (`n` > 0: more, < 0: less), for the Taste tab.
-- `complete`: false while INSPIRE lacked many of the day's papers when it was written (it will be written again).
+- `complete`: false while INSPIRE lacks more than a fifth of the day's papers (16 hours at most): picks are still
+  being added. The Android app tells a day once it is complete, or at its morning's last try as it is.
 
 ### swipes.json (written by the app only)
 

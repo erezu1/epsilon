@@ -504,8 +504,11 @@ def publish(lib, picks):
 
 
 def today(lib, me=None, day=None, force=False, push=False):
-    """The newest announcement's picks (or DAY's), into picks.json. Waits (writes nothing) while INSPIRE has less
-    than 80% of the day's papers, up to 16 hours after the announcement; a day already complete is left as it is."""
+    """The newest announcement's picks (or DAY's), into picks.json, as soon as arXiv lists the day: while INSPIRE has
+    less than 80% of its papers (up to 16 hours after the announcement) the day is written incomplete, with only the
+    papers from the threshold up (the papers not in INSPIRE yet scored by their names), and each later run adds what
+    INSPIRE brings (a pick once shown stays); once complete, the fewest asked for too, and it is left as it is. A run
+    that changes nothing writes nothing."""
     had_taste = lib.read("taste.json", None) is not None
     taste = taste_of(lib, me)
     circle = lib.read("circle.json", None)
@@ -527,7 +530,7 @@ def today(lib, me=None, day=None, force=False, push=False):
         if have and have.get("complete") and not force:
             L.say("picks: %s is done" % iso)
             return
-        got, items = L.listing_new("hep-th", cross)
+        got, items = L.listing_new("hep-th", cross, iso)
         if got != iso:
             L.say("picks: arXiv's list is of %s, not yet %s" % (got, iso))
             return
@@ -535,17 +538,14 @@ def today(lib, me=None, day=None, force=False, push=False):
     scored, chosen = score_day(items, circle, taste)
     lib.write("circle.json", circle)
     have = sum(s["inspire"] for s in scored)
-    complete = have >= 0.8 * len(scored)
     late = datetime.datetime.now(datetime.timezone.utc) - due > datetime.timedelta(hours=16)
-    if not (complete or late or force or day):
-        L.say("picks: INSPIRE has %d of the %d papers of %s; waiting" % (have, len(scored), iso))
-        if push:
-            L.push(lib, "Picks: waiting for INSPIRE (%s)" % iso)
-        return
-    # a day written before (incomplete): picks already swiped stay, first
-    sw = lib.read("swipes.json", {})
+    complete = have >= 0.8 * len(scored) or late or force or bool(day)
+    if not complete:                        # (the fewest asked for wait for the whole day: no filler from names)
+        strong = {s["id"] for s in scored if s["score"] >= THRESHOLD}
+        chosen = [i for i in chosen if i in strong]
+    # a day written before (incomplete): its picks stay, first (a card once in the deck does not go away)
     old = next((d for d in picks["days"] if d["day"] == iso), {"picks": [], "items": {}})
-    kept = [i for i in old["picks"] if i in sw]
+    kept = list(old["picks"])
     chosen = kept + [i for i in chosen if i not in kept]
     meta = {i["id"]: i for i in items}
     entry = {"day": iso, "complete": complete, "picks": chosen,
@@ -559,6 +559,11 @@ def today(lib, me=None, day=None, force=False, push=False):
     for i in chosen + [a["id"] for a in entry.get("alerts", []) if a["id"] not in chosen]:
         m = meta.get(i) or old["items"].get(i)
         entry["items"][i] = {k: m.get(k) for k in ("title", "authors", "abstract", "type", "category")}
+    if old.get("day") and not entry_changed(old, entry):
+        L.say("picks: %s unchanged (%d of %d papers in INSPIRE)" % (iso, have, len(scored)))
+        if push:
+            L.push(lib, "Picks: %s (INSPIRE: %d of %d)" % (iso, have, len(scored)))     # (circle.json's citations)
+        return
     days = [d for d in picks["days"] if d["day"] != iso] + [entry]
     days.sort(key=lambda d: d["day"], reverse=True)
     picks["days"] = days[:PICKS_DAYS]
@@ -569,6 +574,12 @@ def today(lib, me=None, day=None, force=False, push=False):
     L.say("picks: %s, %d of %d papers (%d in INSPIRE): %s" % (iso, len(chosen), len(scored), have, ", ".join(chosen)))
     if push:
         L.push(lib, "Picks: %s" % iso)
+
+
+def entry_changed(old, new):
+    """Whether a day's entry says anything new: its picks, alerts, completeness or scores and reasons."""
+    keep = lambda d: [d.get("picks"), d.get("alerts"), d.get("complete"), d.get("papers")]
+    return keep(old) != keep(new)
 
 
 def due(lib):
