@@ -550,7 +550,7 @@ def today(lib, me=None, day=None, force=False, push=False):
     kept = list(old["picks"])
     chosen = kept + [i for i in chosen if i not in kept]
     meta = {i["id"]: i for i in items}
-    entry = {"day": iso, "complete": complete, "picks": chosen,
+    entry = {"day": iso, "complete": complete, "inspire": [have, len(scored)], "picks": chosen,
              "papers": {s["id"]: {"score": s["score"], "level": level(s, chosen), "type": s["type"],
                                   "why": [w for w in s["why"] if w[0] != "pending"][:4]} for s in scored},
              "items": {}}
@@ -579,8 +579,9 @@ def today(lib, me=None, day=None, force=False, push=False):
 
 
 def entry_changed(old, new):
-    """Whether a day's entry says anything new: its picks, alerts, completeness or scores and reasons."""
-    keep = lambda d: [d.get("picks"), d.get("alerts"), d.get("complete"), d.get("papers")]
+    """Whether a day's entry says anything new: its picks, alerts, completeness, how much INSPIRE has, or scores and
+    reasons."""
+    keep = lambda d: [d.get(k) for k in ("picks", "alerts", "complete", "inspire", "papers")]
     return keep(old) != keep(new)
 
 

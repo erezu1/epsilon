@@ -682,9 +682,11 @@ def fetch_feed(lib, before=None):
         days.append(announced)
         say("%s: %s, %d papers" % (cat, announced, len(got)))
     # checked: when the last announcement's day was found in (arXiv's page showing that day: not when it is late,
-    # or on a holiday, so it is looked for again)
-    t = now()
-    checked = t if days and all(d >= listed.isoformat() for d in days) else old.get("checked")
+    # or on a holiday, so it is looked for again); the first time it was, not the last it was looked at (the app says
+    # "in since")
+    t, checked = now(), old.get("checked")
+    if not (checked and datetime.datetime.fromisoformat(checked) >= due) and days and all(d >= listed.isoformat() for d in days):
+        checked = t
     cutoff = (datetime.date.today() - datetime.timedelta(days=FEED_DAYS)).isoformat()
     keep = [i for i in items.values() if i["announced"] >= cutoff and i["category"] in cfg["categories"]
             and i["type"] in kinds]
