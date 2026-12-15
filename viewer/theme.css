@@ -1200,14 +1200,43 @@ html:not(.l2m-app-lists) main ol.refs li { text-align: inherit; -webkit-hyphens:
    GitHub fetches the list) */
 .app-feedbar { display: flex; align-items: center; gap: 8px; margin: -6px -8px 4px 0; }
 .app-feedbar .app-note { flex: 1 1 auto; margin: 0; }
-/* the fetch in progress: the loading bar under New's first line */
-.app-feed-progress { width: auto; margin: 2px 0 10px; }
 /* a paper added and not opened yet: a small "New" before its details */
 .app-new-tag {
   display: inline-block; margin-right: 8px; padding: 1px 7px 2px; border-radius: var(--r-pill); vertical-align: 1px;
   font-family: var(--ui); font-size: 0.82em; font-weight: 600; letter-spacing: 0.02em; line-height: 1.35;
   color: var(--link); background: var(--bar-current);
 }
+
+/* ---- Explore's status (docs/picks-design.md, S1-S6): a line above the deck, and the sheet it opens ---- */
+/* (it comes and goes on the abstracts' curve and time; closed, it has no height) */
+.fs-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 340ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 240ms ease; }
+.fs-wrap.open { grid-template-rows: 1fr; opacity: 1; }
+.fs-wrap.no-anim { transition: none; }
+.fs-in { min-height: 0; overflow: hidden; }
+.fs-wrap + .app-feedbar { margin-top: 0; }                        /* (no deck between: not up over the line's foot) */
+.fs-line {
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 4px 0 16px; border: 0; background: none; text-align: left;
+  font-family: var(--ui); font-size: 0.85em; line-height: 1.4; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.fs-row { display: flex; align-items: baseline; gap: 12px; }
+.fs-text { flex: 1 1 auto; min-width: 0; font-variant-numeric: lining-nums tabular-nums; }
+.fs-more { flex: none; color: var(--link); }
+@media (hover: hover) { .fs-line:hover .fs-more { text-decoration: underline; text-underline-offset: 3px; } }
+.fs-line:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; border-radius: 6px; }
+.app-progress.fs-bar { display: block; width: 100%; margin-top: 8px; }
+.app-progress.fs-bar > span { transition-duration: 900ms; }          /* (GitHub's steps come in jumps: the bar glides) */
+.fs-steps { overflow: hidden; transition: height 340ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.fs-step { display: flex; gap: 12px; padding: 10px 10px 12px; }
+.fs-mark { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); }
+.fs-step[data-mark="done"] .fs-mark { color: var(--pick-add); }
+.fs-mark svg { display: block; width: 20px; height: 20px; }
+.fs-mark .app-spin { width: 16px; height: 16px; margin: 0; }
+.fs-ring { box-sizing: border-box; width: 14px; height: 14px; border: 2px solid currentColor; border-radius: 50%; opacity: 0.5; }
+.fs-what { flex: 1 1 auto; min-width: 0; }
+.fs-name { display: block; font-size: 16px; font-weight: 600; line-height: 22px; color: var(--ink); }
+.fs-said { display: block; margin-top: 2px; font-size: 14.5px; line-height: 1.45; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+.fs-what .fs-bar { margin: 9px 0 2px; }
+@media (prefers-reduced-motion: reduce) { .fs-wrap, .fs-steps, .app-progress.fs-bar > span { transition: none; } }
 
 /* ---- daily picks: deck and marks ---- */
 /* (docs/picks-design.md, D1-D12 and E1-E4) The deck at the top of Explore, in the text column: the first card whole,

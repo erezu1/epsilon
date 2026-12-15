@@ -61,7 +61,9 @@ copy is of an older day (15 Dec 2026: Monday's list until about 09:00 UTC).
   can still be shown. `titleHtml`/`abstractHtml` are drawn like feed.json's, with `math` like feed.json's `math`.
 - `learned`: what the swipes taught, per author (`n` > 0: more, < 0: less), for the Taste tab.
 - `complete`: false while INSPIRE lacks more than a fifth of the day's papers (16 hours at most): picks are still
-  being added. The Android app tells a day once it is complete, or at its morning's last try as it is.
+  being added.
+- `inspire`: `[have, total]`, how many of the day's papers (cross-lists included) INSPIRE had when the day was last
+  written; absent in days written before 15 Dec 2026.
 
 ### swipes.json (written by the app only)
 
@@ -134,7 +136,8 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
 - D10. No picks.json, or no picks in its 10 newest days: no deck, no line, no badge.
 - D11. Without write access (no `src.putJSON`): the deck shows, the buttons and drags work, the swipes are kept on
   the device only (localStorage) and the add is not offered (the right button hidden; a right drag springs back).
-- D12. When feed.json's newest day is newer than picks.json's newest day, the app starts the picks workflow
+- D12. When feed.json's newest day is newer than picks.json's newest day, or picks.json has that day with
+  `complete: false`, and no check (S3) is running, the app starts the picks workflow
   (`src.run("picks.yml")`), at most once in 45 minutes (a stamp in localStorage), and reads picks.json again when
   it next refreshes Explore (as after a feed check).
 
@@ -152,6 +155,69 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
   its title opens it. A paper not in the lists yet waits for the fresh lists; still missing then, Explore stays as it
   is. The address becomes `?v=new` (a reload does not do it again). The Android app's notifications use it, or, the
   page already open, `window.L2M_showNew(id)`.
+
+## Explore's status (how far today's papers and picks are)
+
+Words used here. E, the expected day: the day arXiv's last announcement lists (20:00 US Eastern, Sunday to Thursday,
+half an hour allowed: the next calendar day). F: feed.json's newest day. P: picks.json's entry for F. "Tuesday" below
+stands for the weekday of the day meant. Times are the device's own, as it writes them.
+
+- S1. The status line is the first thing in Explore, above the deck (which stays first of everything else, D1). It is
+  a button: a text, "Details" in the link color at its end, and under them a thin bar when the state has one. It is
+  there in these states only, the first that holds:
+  1. a check is running, arXiv's part: "Checking arXiv…", bar: the check's progress;
+  2. a check is running, the picks' part: "Choosing your picks…", bar: the check's progress;
+  3. F is before E: "Tuesday's papers are not in yet" (E's weekday), no bar;
+  4. there is no P (and picks.json exists): "Tuesday's picks are not ready yet" (F's weekday), no bar;
+  5. P has `complete: false`: "Waiting for INSPIRE · 62 of 111 papers", bar: 62 of 111 (without `inspire`: "Waiting
+     for INSPIRE", no bar). One line at 390 px.
+  Weekdays in these lines and in S4's messages are in English, as the sentences are. A picks run that D12 starts is
+  not a check: the line stays as it is until picks.json has changed. Otherwise (P complete) there is no line. Without
+  picks.json states 2, 4 and 5 never hold. Without a connection that can start a check (`src.run`) states 3 to 5 still
+  show.
+- S2. The line comes and goes with a height animation (the abstracts' time and curve); its text and bar change in
+  place. With reduced motion it is just there or not; so too when Explore is first drawn, and when the reader is
+  further down (the line is above the screen then: what they read stays where it is).
+- S3. A check (the round button, pulling down, or by itself: `feedDue`) runs feed.yml, then, when P is missing or
+  incomplete after it, waits for the picks run that follows feed.yml by itself (a `workflow_run`). Its progress is
+  GitHub's own: the run's finished steps (`GET /actions/workflows/<file>/runs?per_page=1`, then `GET
+  /actions/runs/<id>/jobs`), asked every 3 seconds; arXiv's part fills the bar to 60%, the picks' part the rest.
+  It never goes back. Where GitHub does not tell of the run's steps, the bar runs without an amount (`indet`) to the
+  check's end; where it does not tell of the run itself, the app watches feed.json instead, and the check ends with
+  arXiv's part. It ends there too when F is still before E, and when the run failed.
+- S4. How a check that the reader started ends, in a message:
+  - new papers: "67 new papers." as soon as they are in;
+  - none, and F still before E: "arXiv has not posted Tuesday's papers yet.";
+  - none otherwise: "No new papers since the last check.";
+  - the run failed on GitHub: "GitHub could not read arXiv's list. Try again in a few minutes.";
+  - at its end, P incomplete: "INSPIRE has 62 of 111 papers so far, so more picks may come." with the button
+    "Details", which opens the sheet (S5); it goes by itself after 8 seconds.
+  The last comes after one of the first three, in its place, once the picks' part is over.
+  A check the app started by itself shows only the first of these. While the sheet (S5) is open it says it all, and no
+  message comes.
+- S5. Tapping the line opens a sheet (the app's bottom sheet), titled with the day ("Tuesday, December 15", as the
+  device writes it: E while F is before E, else F; then, too, P is taken as missing in the steps), with three steps,
+  each with its mark (done, under way, or waiting), its name and a sentence:
+  1. "arXiv's list": "67 new papers, in since 10:57 AM." (`feed.checked`, when the day's list first came in; without
+     it just "67 new papers."); when F is before E: "Not posted yet. arXiv posts around 2:00 AM; on some holidays it
+     does not."; while state 1 holds: "Being read now.";
+  2. "INSPIRE's records": "62 of 111 papers, cross-lists included." with a bar, and "Your picks are chosen by each
+     paper's references and authors, which come from INSPIRE. Most days it has nearly all by 9:30 AM; some days it
+     takes longer." (9:30 AM: 08:30 UTC of E, in the device's time); when P is complete, only the count, "98 of 111
+     papers."; without P: "Looked up once arXiv's list is in.";
+  3. "Your picks": "6 so far. More are added as INSPIRE gets papers, until it has 89 of them, or 6:30 PM at the
+     latest." (89: 80% of 111, rounded up; the time: 16 hours after 20:30 US Eastern of the announcement E came with;
+     arXiv's own "around 2:00 AM" in step 1 is 20:00 US Eastern); "Nothing strong so far. ..." when P has no picks;
+     complete: "6 picks."; without P: "Chosen a minute or two after arXiv's list is in."; while state 2 holds: "Being
+     chosen now."
+  Without `inspire` step 2 says "Not all of the papers yet." for the count (P complete: "The papers are in."), without
+  a bar, and step 3 "until it has most of them". Marks: state 3 waiting, waiting, waiting; state 4 done, waiting,
+  waiting; state 5 done, under way, under way. While state 1 holds step 1 is under way with a bar, how far that part
+  of the check is, 0 to 100%; while state 2 holds, so is step 3.
+  And a button "Check again" (absent without `src.run`): it starts a check (S3) and the sheet stays, its steps and
+  bars changing as the check goes; it is disabled and says "Checking…" meanwhile.
+- S6. When new picks arrive while Explore is open they join the deck (D2) without moving the top card, until it is
+  decided. (As the app opens, the kept copies giving way to the library's lists, D2's order holds.)
 
 ## The Taste tab (Settings)
 
@@ -174,6 +240,10 @@ The code may use any other classes it likes, but these must exist as described:
   card also `[data-top]`; buttons `button[data-pick-act="add"|"no"|"later"]`; the folded line `#picks-done` with a
   `button[data-pick-show]`; the Explore tab's count `.picks-badge` (text: the number; absent or hidden at zero).
 - Undo: the message's button `button[data-pick-undo]`.
+- Status: the line `button#fit-status[data-state="1".."5"]` (absent, or inside a closed wrapper of no height, without
+  one), its text `.fs-text`, its bar `.app-progress` (with `indet` when it has no amount; else `aria-valuenow` 0 to
+  100); in the sheet (`.app-sheet`), each step `.fs-step[data-step="arxiv"|"inspire"|"picks"][data-mark="done"|"now"|"wait"]`
+  and the button `[data-fs-check]`.
 - Explore rows: the mark `.fit-mark[data-level="1"|"2"]` holding the reason text; the tag `.for-you-tag`; a followed
   author's name wrapped in `.au-follow`; the order control `button[data-fit-sort="arxiv"|"fit"]` with
   `aria-pressed` (or `aria-checked`) on the chosen one.

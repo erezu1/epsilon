@@ -596,6 +596,18 @@
         return call("/actions/workflows/" + workflow + "/dispatches", {method: "POST",
           headers: {"Content-Type": "application/json"}, body: JSON.stringify({ref: "main", inputs: inputs || {}})});
       },
+      // a workflow's newest run ({id, status, conclusion}, or null), and how much of a run is done (0 to 1, by its steps)
+      newestRun: function (workflow) {
+        return call("/actions/workflows/" + workflow + "/runs?per_page=1").then(function (r) { return r.json(); })
+          .then(function (j) { return (j.workflow_runs || [])[0] || null; });
+      },
+      runDone: function (id) {
+        return call("/actions/runs/" + id + "/jobs").then(function (r) { return r.json(); }).then(function (j) {
+          var all = 0, done = 0;
+          (j.jobs || []).forEach(function (b) { (b.steps || []).forEach(function (x) { all++; if (x.status === "completed") done++; }); });
+          return all ? done / all : 0;
+        });
+      },
       readWithSha: function (path) {
         return call("/contents/" + path).then(function (r) { return r.json(); }).then(function (j) {
           return {data: JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\s/g, ""))))), sha: j.sha};
@@ -2241,19 +2253,26 @@
     ghosts.forEach(function (ol) { ol.style.opacity = "0"; setTimeout(function () { ol.remove(); }, 240); });
   }
   function slideRows(box, before, scroller) {
-    if (!before || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    if (!before) return;
     var top = box.getBoundingClientRect().top, rows = [];
     Array.prototype.forEach.call(box.querySelectorAll("[data-k]"), function (el) {
+      var pos = getComputedStyle(el).position;                            // (read all first, then written: no restyle a row)
       rows.push({el: el, was: before[el.getAttribute("data-k")], now: el.getBoundingClientRect().top - top,
-                 stat: getComputedStyle(el).position === "static"});      // (read all first, then written: no restyle a row)
+                 stat: pos === "static", stuck: pos === "sticky"});
     });
-    // scrolled down a list: what is on the screen stays there (rows arriving above come in out of sight)
+    // scrolled down a list: what is on the screen stays there (rows arriving above come in out of sight); told by a row,
+    // not by a day's header: stuck under the bar, it is where it was whatever moved
     var shift = 0;
     if (scroller && scroller.scrollTop > 40) {
       var y = scroller.scrollTop, anchor = null;
-      rows.forEach(function (r) { if (r.was !== undefined && r.was >= y - 1 && (!anchor || r.was < anchor.was)) anchor = r; });
+      rows.forEach(function (r) { if (!r.stuck && r.was !== undefined && r.was >= y - 1 && (!anchor || r.was < anchor.was)) anchor = r; });
       if (anchor) { shift = anchor.now - anchor.was; scroller.scrollTop = y + shift; }
+      if (shift) {
+        top = box.getBoundingClientRect().top;
+        rows.forEach(function (r) { if (r.stuck) r.now = r.el.getBoundingClientRect().top - top; });
+      }
     }
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     var moved = [], fresh = [];
     rows.forEach(function (r) {
       if (r.was === undefined) {
@@ -2552,6 +2571,159 @@
       row.style.transform = "";
     }
   }
+  // ---------------------------------------------------------------- Explore's status: how far the day's papers and picks
+  // are (docs/picks-design.md, S1-S6): a line above the deck while something is still to come, and the sheet it opens
+  var fitStat = {wrap: null, t: null};
+  function weekday(day) { return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {weekday: "long", timeZone: "UTC"}); }   // (in an English sentence)
+  function clock(ms) { return new Date(ms).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}); }
+  function expectedDay() {                            // the day arXiv's last announcement lists: {at (with its half hour), day}
+    var at = lastAnnouncement(new Date());
+    return at ? {at: at, day: new Date(at).toISOString().slice(0, 10)} : null;    // (20:30 Eastern: past midnight in UTC)
+  }
+  function feedDay() { return ((feed && feed.items) || []).reduce(function (m, i) { return i.announced > m ? i.announced : m; }, ""); }
+  function picksDayOf(day) { return ((picks && picks.days) || []).filter(function (d) { return d.day === day; })[0] || null; }
+  function picksOpen() {                              // the newest day's picks are missing or unfinished
+    var day = feedDay(), P = picksDayOf(day);
+    return !!(picks && day && (!P || P.complete === false));
+  }
+  function fitState() {                               // S1: {s: 1-5, text, bar: 0 to 1, null (no amount) or undefined (none)}, or null
+    if (feedCheck) return feedCheck.part === "picks" ? {s: 2, text: "Choosing your picks…", bar: feedCheck.p} : {s: 1, text: "Checking arXiv…", bar: feedCheck.p};
+    if (!feed) return null;
+    var day = feedDay(), ex = expectedDay(), P = picksDayOf(day);
+    if (ex && day < ex.day) return {s: 3, text: weekday(ex.day) + "’s papers are not in yet"};
+    if (!picksOpen()) return null;
+    if (!P) return {s: 4, text: weekday(day) + "’s picks are not ready yet"};
+    if (!P.inspire) return {s: 5, text: "Waiting for INSPIRE"};
+    return {s: 5, text: "Waiting for INSPIRE · " + P.inspire[0] + " of " + P.inspire[1] + " papers", bar: P.inspire[0] / P.inspire[1]};
+  }
+  // a bar set to F (0 to 1; null: running without an amount; undefined: none)
+  function fitBar(el, f, label) {
+    var b = el.querySelector(".app-progress");
+    if (f === undefined) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement("span");
+      b.className = "app-progress fs-bar"; b.setAttribute("role", "progressbar");
+      b.innerHTML = "<span></span>";
+      b.firstChild.style.transform = "translateX(-100%)";
+      el.appendChild(b);
+      void b.offsetWidth;
+    }
+    b.setAttribute("aria-label", label);
+    b.classList.toggle("indet", f === null);
+    if (f === null) { b.removeAttribute("aria-valuenow"); b.firstChild.style.transform = ""; return; }
+    var v = Math.round(100 * Math.max(0, Math.min(1, f)));
+    b.setAttribute("aria-valuemin", 0); b.setAttribute("aria-valuemax", 100); b.setAttribute("aria-valuenow", v);
+    b.firstChild.style.transform = "translateX(" + (v - 100) + "%)";
+  }
+  function fitStatMount(box) {
+    var w = fitStat.wrap, first = !w;
+    if (first) {
+      w = fitStat.wrap = document.createElement("div");
+      w.className = "fs-wrap";
+      w.innerHTML = '<div class="fs-in"></div>';
+      w.addEventListener("click", function (e) { if (e.target.closest("#fit-status")) openFitStat(); });
+    }
+    if (box.firstChild !== w) box.insertBefore(w, box.firstChild);
+    fitStatDraw(first);
+  }
+  function fitStatDraw(still) {                       // S2: the line as it is now (still: there at once, as Explore is first drawn)
+    fitStatSteps();
+    var w = fitStat.wrap;
+    if (!w || !w.isConnected) return;
+    var st = fitState(), inn = w.firstChild, b = inn.firstChild, open = w.classList.contains("open");
+    if (st) {
+      clearTimeout(fitStat.t);
+      if (!b) {
+        inn.innerHTML = '<button type="button" id="fit-status" class="fs-line"><span class="fs-row"><span class="fs-text"></span>' +
+          '<span class="fs-more">Details</span></span></button>';
+        b = inn.firstChild;
+      }
+      b.inert = false;
+      if (b.getAttribute("data-state") !== String(st.s)) b.setAttribute("data-state", st.s);
+      var tx = b.querySelector(".fs-text");
+      if (tx.textContent !== st.text) tx.textContent = st.text;
+      fitBar(b, st.bar, st.text);
+    }
+    if (!!st === open) return;
+    // read further down, the line comes or goes above the screen: at once, and what is read stays where it is
+    var pe = w.closest(".app-pane"), away = pe && pe.scrollTop > w.offsetTop + 60, next = w.nextElementSibling;
+    var y0 = away && next ? next.getBoundingClientRect().top : 0;
+    if (still || away) w.classList.add("no-anim");
+    w.classList.toggle("open", !!st);
+    if (away && next) pe.scrollTop += next.getBoundingClientRect().top - y0;      // (renderNew's rows: by slideRows)
+    if (still || away) { void w.offsetHeight; w.classList.remove("no-anim"); }
+    if (!st && b) {
+      b.inert = true;
+      fitStat.t = setTimeout(function () { inn.innerHTML = ""; }, still || away || pickReduced() ? 0 : PICK_MOVE + 40);
+    }
+  }
+  // S5: the sheet: arXiv's list, INSPIRE's records, the picks, each with how far it is; it changes as they do
+  function fitSteps() {
+    var day = feedDay(), ex = expectedDay(), late = !!(ex && day < ex.day), P = late ? null : picksDayOf(day), c = feedCheck, out = [];
+    var n = ((feed && feed.items) || []).filter(function (i) { return i.announced === day; }).length, k = P ? (P.picks || []).length : 0;
+    var at = ex ? ex.at : Date.parse(day + "T01:30:00Z");
+    if (c && c.part === "arxiv") out.push({k: "arxiv", m: "now", run: true, t: "Being read now.", bar: c.p === null ? null : c.p / 0.6});
+    else if (late) out.push({k: "arxiv", m: "wait", t: "Not posted yet. arXiv posts around " + clock(at - 1800000) + "; on some holidays it does not."});
+    else out.push({k: "arxiv", m: "done", t: n + (n === 1 ? " new paper" : " new papers") + (feed && feed.checked ? ", in since " + clock(Date.parse(feed.checked)) : "") + "."});
+    var usual = " Your picks are chosen by each paper’s references and authors, which come from INSPIRE. Most days it has nearly all by " +
+      clock(Date.parse((ex ? ex.day : day) + "T08:30:00Z")) + "; some days it takes longer.";
+    if (!P) out.push({k: "inspire", m: "wait", t: "Looked up once arXiv’s list is in."});
+    else if (P.complete === false) out.push({k: "inspire", m: "now", bar: P.inspire ? P.inspire[0] / P.inspire[1] : undefined,
+      t: (P.inspire ? P.inspire[0] + " of " + P.inspire[1] + " papers, cross-lists included." : "Not all of the papers yet.") + usual});
+    else out.push({k: "inspire", m: "done", t: P.inspire ? P.inspire[0] + " of " + P.inspire[1] + " papers." : "The papers are in."});
+    if (c && c.part === "picks") out.push({k: "picks", m: "now", run: true, t: "Being chosen now.", bar: c.p === null ? null : (c.p - 0.6) / 0.4});
+    else if (!P) out.push({k: "picks", m: "wait", t: "Chosen a minute or two after arXiv’s list is in."});
+    else if (P.complete === false) out.push({k: "picks", m: "now", t: (k ? k + " so far." : "Nothing strong so far.") + " More are added as INSPIRE gets papers, until it has " +
+      (P.inspire ? Math.ceil(0.8 * P.inspire[1] - 1e-9) + " of them" : "most of them") + ", or " + clock(at + 16 * 3600000) + " at the latest."});
+    else out.push({k: "picks", m: "done", t: k + (k === 1 ? " pick." : " picks.")});
+    return {day: late ? ex.day : day, steps: out};
+  }
+  var FIT_NAMES = {arxiv: "arXiv’s list", inspire: "INSPIRE’s records", picks: "Your picks"};
+  function fitStatSheet() {                           // the sheet's steps, if it is the sheet that is open
+    return (appSheetOpen && appSheet && appSheet.querySelector(".fs-steps")) || null;
+  }
+  function fitTitle(day) { return new Date(day + "T12:00:00Z").toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long", timeZone: "UTC"}); }
+  function openFitStat() {
+    var f = fitSteps();
+    if (!f.day) return;
+    openAppSheet(esc(fitTitle(f.day)), '<div class="fs-steps">' + f.steps.map(function (x) {
+      return '<div class="fs-step" data-step="' + x.k + '"><span class="fs-mark" aria-hidden="true"></span><div class="fs-what"><span class="fs-name">' +
+        FIT_NAMES[x.k] + '</span><span class="fs-said"></span></div></div>';
+    }).join("") + "</div>" + (src && src.run ? '<p class="app-sheet-acts"><button type="button" class="app-pill" data-fs-check>Check again</button></p>' : ""),
+    function (body) {
+      var b = body.querySelector("[data-fs-check]");
+      if (b) b.addEventListener("click", function () { checkFeed(); });
+    });
+    fitStatSteps(true);
+  }
+  function fitStatSteps(first) {
+    var box = fitStatSheet();
+    if (!box) return;
+    var f = fitSteps(), I = theme.icons || {}, h0 = box.offsetHeight;
+    var ti = appSheet.querySelector(".sheet-title"), name = fitTitle(f.day);
+    if (ti.textContent !== name) { ti.textContent = name; appSheet.setAttribute("aria-label", name); }
+    f.steps.forEach(function (x) {
+      var el = box.querySelector('[data-step="' + x.k + '"]'), m = el.querySelector(".fs-mark"), said = el.querySelector(".fs-said");
+      var look = x.m + (x.run ? "-run" : "");
+      if (el.l2mLook !== look) {
+        el.l2mLook = look;
+        el.setAttribute("data-mark", x.m);
+        m.innerHTML = x.m === "done" ? I.check || "&#10003;" : x.run ? SPIN : x.m === "now" ? PICK_LATER : '<span class="fs-ring"></span>';
+      }
+      if (said.textContent !== x.t) said.textContent = x.t;
+      fitBar(el.querySelector(".fs-what"), x.bar, FIT_NAMES[x.k]);
+    });
+    var b = appSheet.querySelector("[data-fs-check]");
+    if (b) { b.disabled = !!feedCheck; b.textContent = feedCheck ? "Checking…" : "Check again"; }
+    if (first || pickReduced()) return;
+    clearTimeout(box.l2mT);                           // (its sentences longer or shorter: its height follows, sliding)
+    box.style.height = "";
+    var h1 = box.offsetHeight;
+    if (Math.abs(h1 - h0) < 1) return;
+    box.style.height = h0 + "px"; void box.offsetHeight; box.style.height = h1 + "px";
+    box.l2mT = setTimeout(function () { box.style.height = ""; }, PICK_MOVE + 30);
+  }
+
   // ---------------------------------------------------------------- daily picks: the deck at the top of Explore and
   // the fit marks in its rows (docs/picks-design.md, D1–D12, E1–E4)
   // picks.json is the job's: read with the lists (kept on the device as they are), never written here. swipes.json is
@@ -2679,11 +2851,12 @@
   }
   // Explore drawn afresh around the deck, which stays as it is (a card in flight flies on)
   function picksKeep(box, html) {
-    var w = deck.wrap;
-    if (!w || w.parentNode !== box) { box.innerHTML = html; return; }
-    while (w.previousSibling) box.removeChild(w.previousSibling);
-    while (w.nextSibling) box.removeChild(w.nextSibling);
-    w.insertAdjacentHTML("afterend", html);
+    var w = deck.wrap, st = fitStat.wrap;
+    if (!w || w.parentNode !== box) w = null;
+    if (!st || st.parentNode !== box) st = null;
+    if (!w && !st) { box.innerHTML = html; return; }
+    Array.prototype.slice.call(box.childNodes).forEach(function (c) { if (c !== w && c !== st) box.removeChild(c); });
+    (w || st).insertAdjacentHTML("afterend", html);
   }
   // the deck: its cards, the three buttons, the keys (wide screens), and the line it folds to
   var PICK_LATER = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></g></svg>';
@@ -2695,7 +2868,8 @@
       return;
     }
     if (!deck.wrap) deck.wrap = deckMake();
-    if (box.firstChild !== deck.wrap) box.insertBefore(deck.wrap, box.firstChild);
+    var first = fitStat.wrap && fitStat.wrap.parentNode === box ? fitStat.wrap.nextSibling : box.firstChild;   // (S1: the status above it)
+    if (first !== deck.wrap) box.insertBefore(deck.wrap, first);
     deckDraw(false);
     picksBadge();
   }
@@ -3116,8 +3290,7 @@
       return '<a class="app-ext" href="https://arxiv.org/list/' + encodeURIComponent(c) + '/new" target="_blank" rel="noopener" aria-label="' +
         esc(c) + ' new on arXiv">' + esc(c) + "</a>";
     }).join(", ") + (feed && feed.crossLists ? ", with cross-lists" : "") +
-      (feedCheck ? " &middot; checking arXiv&hellip;" :
-        feed && feed.updated ? " &middot; updated " + esc(new Date(feed.updated).toLocaleString(undefined, {weekday: "short", hour: "2-digit", minute: "2-digit"})) : "");
+      (feed && feed.updated ? " &middot; updated " + esc(new Date(feed.updated).toLocaleString(undefined, {weekday: "short", hour: "2-digit", minute: "2-digit"})) : "");
     var older = "";
     if (order.length > shown) {
       older = '<p class="app-row app-older"><button type="button" class="app-pill" id="feed-older">' +
@@ -3130,9 +3303,9 @@
     if (rb) { refreshTurning(rb, !!feedCheck);
               rb.setAttribute("aria-label", feedCheck ? "Checking arXiv" : "Check arXiv for new papers"); }
     picksKeep(box, '<div class="app-feedbar"><p class="app-note app-small">' + meta + "</p></div>" +
-      (feedCheck ? '<div class="app-progress indet app-feed-progress" role="progressbar" aria-label="Checking arXiv"><span></span></div>' : "") +
       (days ? fitSortHTML() + days : '<p class="app-note">' + (feed ? "No new papers in the last few days." : "The new papers have not been fetched yet.") + "</p>") + older);
-    picksMount(box);                       // the deck on top (D1), kept as it was across redraws
+    fitStatMount(box);                     // how far the day's papers and picks are (S1), and
+    picksMount(box);                       // the deck under it (D1), both kept as they were across redraws
     fitSortWire(box);
     var ob = box.querySelector("#feed-older");
     if (ob) ob.addEventListener("click", function () {
@@ -3293,6 +3466,7 @@
     return freshLists().then(function (t) {
       var changed = t.join("\u0000") !== before;
       if (changed) { var oldFeed = feed; useLists(t); if (feed && oldFeed) { var f = feed; feed = oldFeed; adoptFeed(f); } }
+      freshIn = true;
       if (changed) newVersions();
       checkApp();
       feedDue();
@@ -3344,35 +3518,96 @@
     store("feedAuto", {d: due, n: a.n + 1, t: Date.now()});
     checkFeed(true);
   }
-  // refresh: GitHub fetches the day's list from arXiv (a minute or two); the app watches for it and brings it in
-  var feedCheck = null;
+  // refresh (S3): GitHub reads the day's list from arXiv (feed.yml, half a minute), then, its picks not done, chooses
+  // them (picks.yml, which follows by itself). The app watches both runs, their finished steps the status line's bar
+  // (arXiv's part to 60%), and brings in what each wrote. Should GitHub not tell of its runs: feed.json is watched for
+  // instead, as long as five minutes
+  var feedCheck = null;                                // {auto, part: "arxiv" | "picks", p: 0 to 1, or null: not told}
   function checkFeed(auto) {
     if (feedCheck || !src || !src.run) return Promise.resolve();
-    var was = feed && feed.updated;
-    feedCheck = {tries: 0};
+    var c = feedCheck = {auto: !!auto, part: "arxiv", p: 0}, was = feed && feed.updated, last = 0, n = 0;
+    function part(from, to) {                         // (f: 0 to 1; null: GitHub does not tell, nor is it asked to again)
+      return function (f) { c.p = f === null || c.p === null ? null : Math.max(c.p, from + (to - from) * f); fitStatDraw(); };
+    }
+    function say(html, ms) { if (!fitStatSheet()) toast(html, ms); }          // (the sheet, open, says it itself)
+    function end() {
+      if (feedCheck === c) feedCheck = null;
+      if (isPage(current)) renderNew(); else fitStatDraw();
+    }
+    function cameIn() {                               // arXiv's part is over: the list, and what to say of it
+      return getJSON("feed.json", true).then(function (f) { if (f && f.updated && f.updated !== was) n = adoptFeed(f); }, function () {})
+        .then(refreshNow).then(function () {          // (picks.json too)
+          if (isPage(current)) renderNew();
+          var ex = expectedDay();
+          if (n) say(n + (n === 1 ? " new paper." : " new papers."));
+          else if (!auto) say(ex && feedDay() < ex.day ? "arXiv has not posted " + weekday(ex.day) + "’s papers yet." : "No new papers since the last check.");
+        });
+    }
     if (isPage(current)) renderNew();
-    return src.run("feed.yml", {}).then(function () {
-      feedCheck.timer = setInterval(function () {
+    return (src.newestRun ? src.newestRun("feed.yml") : Promise.reject()).then(function (r) { last = r ? r.id : 0; }, function () { c.p = null; })
+      .then(function () { return src.run("feed.yml", {}); })
+      .then(function () {
+        fitStatDraw();
+        return c.p === null ? "lost" : watchRun("feed.yml", last, 90000, part(0, 0.6), function (id) { last = id; });
+      }, function (e) { end(); if (!auto) toast("Could not start it: " + esc(e.message)); return "no"; })
+      .then(function (how) {
+        if (how === "no") return;
+        if (how === "failed") {
+          end();
+          if (!auto) say("GitHub could not read arXiv’s list. Try again in a few minutes.", 7000);
+          return;
+        }
+        if (how !== "ok") {                           // (not told, or never seen to start: the file itself watched)
+          c.p = null; fitStatDraw();
+          return watchFeed(was).then(function (came) {
+            if (came) return cameIn().then(end);
+            end();
+            if (!auto) say("It is still running on GitHub; the list comes in the next time you open the app.", 7000);
+          });
+        }
+        return cameIn().then(function () {
+          var ex = expectedDay();
+          if (!picksOpen() || (ex && feedDay() < ex.day)) { end(); return; }       // (the job makes the expected day's only)
+          c.part = "picks"; part(0.6, 1)(0);
+          store("picksRun", Date.now());              // (D12 does not start another)
+          return watchRun("picks.yml", last, 60000, part(0.6, 1)).then(refreshNow).then(function () {
+            end();
+            var P = picksDayOf(feedDay());
+            if (auto || !P || P.complete !== false || fitStatSheet()) return;
+            toastAct((P.inspire ? "INSPIRE has " + P.inspire[0] + " of " + P.inspire[1] + " papers so far" : "INSPIRE does not have all the papers yet") +
+              ", so more picks may come.", "Details", openFitStat, 8000);
+          });
+        });
+      }).catch(function () { end(); });
+  }
+  // a workflow's run after the run AFTER, followed every 3 seconds to its end: "ok", "failed", "none" (it did not start
+  // within LEAD ms), "lost" (GitHub does not tell) or "slow" (ten minutes); onDone(0 to 1) as its steps finish
+  function watchRun(workflow, after, lead, onDone, onId) {
+    var t0 = Date.now(), bad = 0, mute = 0;
+    return new Promise(function (end) {
+      function again() { setTimeout(look, 3000); }
+      function look() {
+        src.newestRun(workflow).then(function (r) {
+          if (!r || !(r.id > after)) { if (Date.now() - t0 > lead) end("none"); else again(); return; }
+          if (onId) onId(r.id);
+          if (r.status === "completed") { onDone(1); end(r.conclusion === "success" ? "ok" : "failed"); return; }
+          if (Date.now() - t0 > 600000) { end("slow"); return; }
+          bad = 0;
+          return src.runDone(r.id).then(function (f) { mute = 0; onDone(f); }, function () { if (++mute > 1) onDone(null); }).then(again);
+        }).catch(function () { if (++bad > 2) end("lost"); else again(); });
+      }
+      setTimeout(look, 1500);
+    });
+  }
+  function watchFeed(was) {                           // feed.json written anew: true; not in five minutes: false
+    var tries = 0;
+    return new Promise(function (end) {
+      var t = setInterval(function () {
         getJSON("feed.json", true).then(function (f) {
-          if (f && f.updated && f.updated !== was) {
-            clearInterval(feedCheck.timer);
-            var n = adoptFeed(f);
-            feedCheck = null;
-            refreshNow();                               // (picks.json too, and then picksDue)
-            if (isPage(current)) renderNew();
-            toast(n ? n + (n === 1 ? " new paper." : " new papers.") : "No new papers since the last check.");
-          } else if (++feedCheck.tries > 30) {
-            clearInterval(feedCheck.timer);
-            feedCheck = null;
-            if (isPage(current)) renderNew();
-            toast("It is still running on GitHub; the list comes in the next time you open the app.", 7000);
-          }
-        }).catch(function () {});
+          if (f && f.updated && f.updated !== was) { clearInterval(t); end(true); }
+          else if (++tries > 30) { clearInterval(t); end(false); }
+        }).catch(function () { if (++tries > 30) { clearInterval(t); end(false); } });
       }, 10000);
-    }, function (e) {
-      feedCheck = null;
-      if (isPage(current)) renderNew();
-      if (!auto) toast("Could not start it: " + esc(e.message));
     });
   }
   // a newer list: the days it adds on top are shown along with the ones already there (they arrive above them)
@@ -3388,16 +3623,14 @@
     feed = f; feedMath();
     return n;
   }
-  // D12: feed.json has a day newer than picks.json's newest: GitHub asked to make its picks (at most once in 45
+  // D12: feed.json's newest day has no picks in picks.json, or unfinished ones: GitHub asked for them (at most once in 45
   // minutes, a stamp kept on the device); picks.json watched for until it comes, then the lists read afresh (as after a
   // feed check). (With the lists' every refresh: the other devices' decisions, swipes.json)
   var picksWatching = null;
   function picksDue() {
     pullSwipes();
-    if (!picks || !feed || !src || !src.run || navigator.onLine === false) return;
-    var fNew = (feed.items || []).reduce(function (m, i) { return i.announced > m ? i.announced : m; }, "");
-    var pNew = (picks.days || []).reduce(function (m, d) { return d.day > m ? d.day : m; }, "");
-    if (!fNew || !pNew || fNew <= pNew || Date.now() - (+store("picksRun") || 0) < 45 * 60000) return;
+    if (feedCheck || !src || !src.run || navigator.onLine === false) return;          // (a check sees to it itself)
+    if (!picksOpen() || Date.now() - (+store("picksRun") || 0) < 45 * 60000) return;
     store("picksRun", Date.now());
     var was = picks.updated;
     src.run("picks.yml", {}).then(function () {
@@ -3901,6 +4134,8 @@
     setTimeout(tellFailures, 800);
     feed = t[1] ? JSON.parse(t[1]) : null;
     config = t[2] ? JSON.parse(t[2]) : null;
+    var top = freshIn && current === "app:new" && t[3] !== listText[3] && deck.wrap && deck.wrap.querySelector(".pick-card[data-top]");
+    if (top) deck.front = top.getAttribute("data-id");      // S6: new picks join the deck under the card being read
     picksIn(t[3], t[4]);
     if (t[5] && t[5] !== listText[5]) {                // (the other devices' decisions, with ours still to be written on top)
       try { swipes = applyOps(JSON.parse(t[5]), swipeOps); store("pickSwipes", swipes); } catch (e) {}
@@ -3912,6 +4147,7 @@
       return fromCache(p).then(function (r) { return r.text(); }, function () { return null; });
     }));
   }
+  var freshIn = false;                       // (the lists are as the library has them, not yet only the copies kept here)
   function freshLists() {
     return Promise.all(LISTS.map(function (p, i) {
       return src.blob(p).then(function (b) {
@@ -3924,7 +4160,7 @@
     // (the reading places asked for along with the lists, not after them; taken in after them, as before)
     var asked = src.readWithSha ? src.readWithSha("reading.json") : null;
     if (asked) asked.catch(function () {});
-    return freshLists().then(function (t) { useLists(t); return pullReading(asked); });
+    return freshLists().then(function (t) { useLists(t); freshIn = true; return pullReading(asked); });
   }
   function standIns(k) {
     buildShell();
@@ -4004,6 +4240,7 @@
         useLists(t);
         if (feed && oldFeed) { var f = feed; feed = oldFeed; adoptFeed(f); }
       }
+      freshIn = true;
       feedDue();
       picksDue();
       askedFresh = true;

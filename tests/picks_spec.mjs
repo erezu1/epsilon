@@ -1688,7 +1688,7 @@ async function stale(srv) {
     const p = await waitPost(srv, re, t1, 10000);
     return p.length === 1 ? true : p.length + " POSTs";
   });
-  await check("D12", "picks.json is read again when Explore next refreshes (after a feed check)", async () => {
+  await check("D12", "picks.json is read again when Explore next refreshes (after a feed check): its new picks in the deck, the top card staying (S6)", async () => {
     const before = await H.topId(pg);
     const want = PICKS.days[0].picks.find(id => !SWIPES[id]);
     if (before === want) return "the newest day's picks show before the refresh (test problem)";
@@ -1700,8 +1700,9 @@ async function stale(srv) {
     const feed = JSON.parse(JSON.stringify(FEED));
     feed.updated = feed.checked = new Date(NOW + (Date.now() - T0) + 46 * 60000).toISOString().replace(/\.\d+Z$/, "+00:00");
     writeJ(path.join(srv.lib, "feed.json"), feed);
-    const ok = await pg.waitFor(id => __pst.topId() === id, [want], 30000, 250);
-    return ok ? true : "top card " + (await H.topId(pg)) + ", want " + want;
+    const ok = await pg.waitFor(id => !!document.querySelector('.pick-card[data-id="' + id + '"]'), [want], 30000, 250);
+    const top = await H.topId(pg);
+    return !ok ? want + " is not in the deck's first three" : top === before ? true : "the top card moved: " + top + ", was " + before;
   });
   await pg.close();
 }
