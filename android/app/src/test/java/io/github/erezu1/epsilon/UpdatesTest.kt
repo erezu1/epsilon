@@ -3,10 +3,6 @@ package io.github.erezu1.epsilon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class UpdatesTest {
 
@@ -47,34 +43,5 @@ class UpdatesTest {
     @Test fun noReleases() {
         assertNull(Releases.newest("[]"))
         assertNull(Releases.newest("""[{"tag_name": "v1.0", "assets": []}, {"tag_name": "android-5", "assets": []}]"""))
-    }
-
-    private val zone = ZoneId.of("America/New_York")
-    private fun at(s: String) = ZonedDateTime.of(LocalDateTime.parse(s), zone)
-
-    @Test fun customMorningTime() {
-        val t = LocalTime.of(7, 45)
-        // later than now today: today; earlier: tomorrow
-        assertEquals(at("2026-12-14T07:45"), Plan.nextMorning(at("2026-12-14T06:00"), t))
-        assertEquals(at("2026-12-15T07:45"), Plan.nextMorning(at("2026-12-14T07:45"), t))
-        assertEquals(at("2026-12-15T07:45"), Plan.nextMorning(at("2026-12-14T09:10"), t))
-        // the window: every 30 minutes until 11:15 (3 h 30 min after)
-        assertEquals(LocalTime.of(11, 15), Plan.windowEnd(t))
-        assertEquals(at("2026-12-14T08:15"), Plan.nextRun(at("2026-12-14T07:45"), false, t))
-        assertEquals(at("2026-12-14T11:15"), Plan.nextRun(at("2026-12-14T10:45"), false, t))
-        assertEquals(at("2026-12-15T07:45"), Plan.nextRun(at("2026-12-14T10:50"), false, t))
-        assertEquals(at("2026-12-15T07:45"), Plan.nextRun(at("2026-12-14T07:46"), true, t))
-        // 08:30 as before: until 12:00
-        assertEquals(LocalTime.of(12, 0), Plan.windowEnd(LocalTime.of(8, 30)))
-    }
-
-    @Test fun lateMorningTimeStopsBeforeMidnight() {
-        val t = LocalTime.of(22, 0)
-        assertEquals(LocalTime.of(23, 59), Plan.windowEnd(t))
-        assertEquals(at("2026-12-14T23:50"), Plan.nextRun(at("2026-12-14T23:20"), false, t))
-        assertEquals(at("2026-12-15T22:00"), Plan.nextRun(at("2026-12-14T23:30"), false, t))
-        assertEquals(at("2026-12-14T22:00"), Plan.nextRun(at("2026-12-14T15:00"), false, t))
-        assertEquals(LocalTime.of(23, 59), Plan.windowEnd(LocalTime.of(20, 30)))
-        assertEquals(LocalTime.of(23, 29), Plan.windowEnd(LocalTime.of(19, 59)))
     }
 }

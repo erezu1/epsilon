@@ -2,7 +2,6 @@ package io.github.erezu1.epsilon
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -64,9 +63,11 @@ class AlertsTest {
         assertNotEquals(Alert.notificationId("2612.16365"), Alert.notificationId("2612.16366"))
         assertTrue(Alert.notificationId("2612.16365") !in 0..99)
         val six = (1..6).map { Alert("id$it", listOf("N$it"), "T$it", emptyList()) }
-        assertNull(Alert.moreHeading(six.take(5)))
-        assertEquals("1 more paper by famous names", Alert.moreHeading(six))
-        assertEquals("3 more papers by famous names", Alert.moreHeading(six + six.take(2)))
+        val n = DayPicks("2026-12-11", emptyList(), emptyList(), six).news(Told(), alertsShown = true)
+        assertEquals(six.take(5), n.alerts)
+        assertEquals(six.drop(5), n.more)
+        assertEquals("1 more paper by famous names", Alert.moreHeading(1))
+        assertEquals("3 more papers by famous names", Alert.moreHeading(3))
     }
 
     /** With -Ppicks=<picks.json> [-Pswipes=<swipes.json>]: the famous names' notifications these files would give. */
@@ -78,12 +79,13 @@ class AlertsTest {
         for (d in days) if (d.alerts.isNotEmpty() || d === days.first()) {
             println((if (d === days.first()) "newest day (posted by a morning run or Check picks now): " else "day ") + d.day +
                 ": ${d.alerts.size} alert(s)")
-            for (a in d.alerts.take(Alert.MAX_A_DAY)) {
+            val n = d.news(Told(), alertsShown = true)
+            for (a in n.alerts) {
                 println("  [Famous names, id ${a.notificationId}] ${a.heading}")
                 println("    text: ${a.title}")
                 println("    expanded: ${a.title} / ${a.authorsLine}")
             }
-            Alert.moreHeading(d.alerts)?.let { println("  [Famous names] $it") }
+            if (n.more.isNotEmpty()) println("  [Famous names] ${Alert.moreHeading(n.more.size)}")
         }
         println("----")
     }

@@ -27,6 +27,9 @@ class PickNotificationsTest {
     ]}
     """
 
+    /** The picks with a notification of their own when nothing has been told yet. */
+    private fun own(d: DayPicks, alertsShown: Boolean = true) = d.news(Told(), alertsShown).picks
+
     @Test fun eachPickWithItsReasons() {
         val d = Picks.newest(picks, null)!!
         assertEquals(listOf("2612.18540", "2612.17481", "2612.18886"), d.cards.map { it.id })
@@ -40,13 +43,13 @@ class PickNotificationsTest {
 
     @Test fun aPickWithAnAlertIsTheAlertsOnly() {
         val d = Picks.newest(picks, null)!!
-        assertEquals(listOf("2612.18540", "2612.17481"), d.ownNotifications(alertsShown = true).map { it.id })
-        assertEquals(3, d.ownNotifications(alertsShown = false).size)   // ("Famous names" off: the pick's own)
+        assertEquals(listOf("2612.18540", "2612.17481"), own(d).map { it.id })
+        assertEquals(3, own(d, alertsShown = false).size)   // ("Famous names" off: the pick's own)
     }
 
     @Test fun swipedPicksHaveNone() {
         val d = Picks.newest(picks, """{"2612.18540": {"v": "add"}}""")!!
-        assertEquals(listOf("2612.17481"), d.ownNotifications(alertsShown = true).map { it.id })
+        assertEquals(listOf("2612.17481"), own(d).map { it.id })
     }
 
     @Test fun atMostTenAndStableIds() {
@@ -54,7 +57,7 @@ class PickNotificationsTest {
         val many = """{"days": [{"day": "2026-12-15", "picks": [${ids.joinToString(",") { "\"$it\"" }}]}]}"""
         val d = Picks.newest(many, null)!!
         assertEquals(13, d.count)
-        assertEquals(ids.take(Pick.MAX_A_DAY), d.ownNotifications(true).map { it.id })
+        assertEquals(ids.take(Pick.MAX_A_DAY), own(d).map { it.id })
         assertEquals("arXiv:2612.10010", d.cards[0].title)
         assertEquals(Pick.notificationId("2612.18540"), Pick.notificationId("2612.18540"))
         assertNotEquals(Pick.notificationId("2612.18540"), Alert.notificationId("2612.18540"))
@@ -74,7 +77,7 @@ class PickNotificationsTest {
         val s = System.getProperty("swipes")?.let { File(it).readText() }
         val d = Picks.newest(File(p).readText(), s) ?: return
         println("---- picks of ${d.day} (Famous names on)")
-        for (c in d.ownNotifications(true)) {
+        for (c in own(d)) {
             println("  [Daily picks, id ${c.notificationId}] ${c.title}")
             println("    text: ${c.line}")
             println("    tap: ${Picks.exploreAt(c.id)}")

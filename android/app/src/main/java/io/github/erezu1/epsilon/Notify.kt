@@ -1,6 +1,7 @@
 package io.github.erezu1.epsilon
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,7 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 /**
- * The morning's notifications: one per pick on the "Daily picks" channel and one per paper by a really famous author
+ * The day's notifications: one per pick on the "Daily picks" channel and one per paper by a really famous author
  * on "Famous names" (high importance), all in one group under "N picks for you"; tapping a paper's opens Explore at
  * that paper, its abstract open, and the group's (or any other) opens Explore at the top, where the picks' deck is.
  */
@@ -24,7 +25,6 @@ object Notify {
     private const val ID = 1
     private const val ID_SUMMARY = 3
     private const val ID_MORE = 4
-    private const val ID_NOTE = 5
     const val MAX_LINES = 5
 
     fun createChannel(ctx: Context) {
@@ -60,22 +60,30 @@ object Notify {
     }
 
     /** Whether the "Famous names" channel is on (off: its papers get a pick's notification when they are picks). */
-    private fun famousOn(ctx: Context): Boolean =
+    fun famousOn(ctx: Context): Boolean =
         NotificationManagerCompat.from(ctx).getNotificationChannelCompat(CHANNEL_FAMOUS)?.importance
             .let { it == null || it != NotificationManagerCompat.IMPORTANCE_NONE }
 
-    /** The day's notifications: its picks (those undecided), its alerts, and the group's summary. */
-    fun morning(ctx: Context, dp: DayPicks) {
-        val famous = famousOn(ctx)                       // (off: Android would drop the alerts; not counted)
-        var shown = if (famous) alerts(ctx, dp.alerts) else 0
-        shown += picks(ctx, dp, famous, sound = shown == 0)
-        if (shown >= 2) summary(ctx, dp, famous)
+    /**
+     * A check's notifications: its [news] of the day [dp], and the group's summary when two or more of the group are on
+     * the screen then, earlier checks' too ([told]: all that has been told of the day, [news] included).
+     */
+    fun tell(ctx: Context, dp: DayPicks, news: News, told: Told) {
+        if (news.isEmpty || !allowed(ctx)) return
+        val posted = alerts(ctx, news) + picks(ctx, news.picks, sound = news.alerts.isEmpty() && news.more.isEmpty())
+        // (those just posted may not be among the active ones yet: Android takes them in a moment later)
+        if ((showing(ctx) + posted).size >= 2) summary(ctx, dp, told)
     }
 
-    /** One notification per pick (see [DayPicks.ownNotifications]), the first with the channel's sound; how many. */
-    private fun picks(ctx: Context, dp: DayPicks, famous: Boolean, sound: Boolean): Int {
-        val own = dp.ownNotifications(famous)
-        own.forEachIndexed { i, p ->
+    /** The ids of the group's notifications now showing, its summary left out. */
+    private fun showing(ctx: Context): Set<Int> =
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.notification.group == GROUP && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .map { it.id }.toSet()
+
+    /** One notification per pick, the first with the channel's sound; their ids. */
+    private fun picks(ctx: Context, picks: List<Pick>, sound: Boolean): List<Int> {
+        picks.forEachIndexed { i, p ->
             post(ctx, p.notificationId, NotificationCompat.Builder(ctx, CHANNEL)
                 .setContentTitle(p.title)
                 .setContentText(p.line)
@@ -84,13 +92,12 @@ object Notify {
                 .setOnlyAlertOnce(true)
                 .setGroup(GROUP), openPaper(ctx, p.id, p.notificationId))
         }
-        return own.size
+        return picks.map { it.notificationId }
     }
 
-    /** One notification per alert (at most [Alert.MAX_A_DAY]), then one for the rest; how many were posted. */
-    private fun alerts(ctx: Context, alerts: List<Alert>): Int {
-        var n = 0
-        for (a in alerts.take(Alert.MAX_A_DAY)) {
+    /** One notification per alert, then one for those past the day's cap; their ids. */
+    private fun alerts(ctx: Context, news: News): List<Int> {
+        for (a in news.alerts) {
             post(ctx, a.notificationId, NotificationCompat.Builder(ctx, CHANNEL_FAMOUS)
                 .setContentTitle(a.heading)
                 .setContentText(a.title)
@@ -98,32 +105,28 @@ object Notify {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setOnlyAlertOnce(true)
                 .setGroup(GROUP), openPaper(ctx, a.id, a.notificationId))
-            n++
         }
-        val more = Alert.moreHeading(alerts)
-        if (more != null) {
-            val rest = alerts.drop(Alert.MAX_A_DAY)
-            val style = NotificationCompat.InboxStyle().setBigContentTitle(more)
-            rest.take(MAX_LINES).forEach { style.addLine(Picks.joinNames(it.names) + ": " + it.title) }
-            post(ctx, ID_MORE, NotificationCompat.Builder(ctx, CHANNEL_FAMOUS)
-                .setContentTitle(more)
-                .setContentText(rest.joinToString(", ") { Picks.joinNames(it.names) })
-                .setStyle(style)
-                .setOnlyAlertOnce(true)
-                .setGroup(GROUP))
-            n++
-        }
-        return n
+        val ids = news.alerts.map { it.notificationId }
+        if (news.more.isEmpty()) return ids
+        val more = Alert.moreHeading(news.more.size)
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(more)
+        news.more.take(MAX_LINES).forEach { style.addLine(Picks.joinNames(it.names) + ": " + it.title) }
+        post(ctx, ID_MORE, NotificationCompat.Builder(ctx, CHANNEL_FAMOUS)
+            .setContentTitle(more)
+            .setContentText(news.more.joinToString(", ") { Picks.joinNames(it.names) })
+            .setStyle(style)
+            .setOnlyAlertOnce(true)
+            .setGroup(GROUP))
+        return ids + ID_MORE
     }
 
-    /** The group's summary (Android shows the group under it); silent, its children make the sound. */
-    private fun summary(ctx: Context, dp: DayPicks, famous: Boolean) {
+    /** The group's summary (Android shows the group under it), of all the day's picks; silent, its children make the sound. */
+    private fun summary(ctx: Context, dp: DayPicks, told: Told) {
         val lines = ArrayList<String>()
         if (dp.count > 0) lines.add(dp.heading + if (dp.count > Pick.MAX_A_DAY) " (the deck has them all)" else "")
-        if (famous) {
-            dp.alerts.take(Alert.MAX_A_DAY).forEach { lines.add(it.heading) }
-            Alert.moreHeading(dp.alerts)?.let { lines.add(it) }
-        }
+        dp.alerts.filter { it.id in told.alerts }.forEach { lines.add(it.heading) }
+        val more = dp.alerts.count { it.id in told.more }
+        if (more > 0) lines.add(Alert.moreHeading(more))
         val style = NotificationCompat.InboxStyle()
         lines.forEach { style.addLine(it) }
         post(ctx, ID_SUMMARY, NotificationCompat.Builder(ctx, CHANNEL)
@@ -135,20 +138,13 @@ object Notify {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN))
     }
 
-    /** A plain message (for "Check picks now": nothing new, or what went wrong). */
-    fun message(ctx: Context, title: String, text: String) {
+    /** The one plain note, beside the papers' ("Check picks now": no new day yet, or what went wrong); null takes it away. */
+    fun note(ctx: Context, n: Note?) {
+        if (n == null) return NotificationManagerCompat.from(ctx).cancel(ID)
         post(ctx, ID, NotificationCompat.Builder(ctx, CHANNEL)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text)))
-    }
-
-    /** A message of its own, beside the picks (for "Check picks now": no new day yet, the jobs asked for). */
-    fun note(ctx: Context, title: String, text: String) {
-        post(ctx, ID_NOTE, NotificationCompat.Builder(ctx, CHANNEL)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text)))
+            .setContentTitle(n.title)
+            .setContentText(n.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(n.text)))
     }
 
     private fun post(ctx: Context, id: Int, b: NotificationCompat.Builder, open: PendingIntent? = null) {

@@ -21,24 +21,21 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * The morning check: reads picks.json and swipes.json from the library repo, and when the newest day is newer than
- * the last one told about and the job is done with it (or this is the morning's last try), posts its picks without
- * a swipe. Then schedules the next run
- * (see [Plan]): itself again in 30 minutes while no new day has come (until 3 h 30 min after the morning time), else
- * the next morning. The morning run also looks for a new version of the app (see [Updates]).
+ * The check of the day's picks: reads picks.json and swipes.json from the library repo and, from the morning time on,
+ * tells at once what the newest day holds that has not been told yet (its picks without a swipe, its famous names'
+ * papers). While the day arXiv last announced is missing or incomplete it starts the library's job for it and runs again
+ * in 30 minutes, until 22:00; else the next morning (see [Plan]). It also looks for a new version of the app (see
+ * [Updates]). "Check picks now" shows all the newest day's picks, told or not, and changes nothing of this.
  */
 class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val manual = inputData.getBoolean(KEY_MANUAL, false)
-        val morning = morningTime(ctx)
         if (!manual) Updates.checkIfDue(ctx, Updates.WORKER_EVERY_MS)?.let { Updates.notifyIfDue(ctx, it) }   // (silent; once in 20 h)
         val conn = Library.load(ctx)
         if (conn == null) {
-            if (manual) Notify.message(ctx, "No library yet", "Open Epsilon and connect your library in Settings; the picks come from it.")
-            else schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morning))
-            return@withContext Result.success()
+            return@withContext done(ctx, manual, "No library yet", "Open Epsilon and connect your library in Settings; the picks come from it.")
         }
         val picks: GitHub.Reply
         val swipes: GitHub.Reply
@@ -52,7 +49,7 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         when {
             picks.code == 200 && (swipes.code == 200 || swipes.code == 404) -> {}
             picks.code == 404 -> return@withContext done(ctx, manual, "No picks yet", "The library has no picks.json yet.")
-            // (a 403 is read as the token's: GitHub's rate limit is far off at a few calls a day)
+            // (a 403 is read as the token's: GitHub's rate limit is far off at a few calls an hour)
             picks.code == 401 || picks.code == 403 ->
                 return@withContext done(ctx, manual, "GitHub did not accept the token",
                     "Connect the library again in Epsilon's Settings (error ${picks.code}).")
@@ -64,66 +61,79 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Log.w(TAG, "picks: unreadable", e)
             return@withContext done(ctx, manual, "Picks unreadable", "picks.json could not be read: ${e.message}")
         }
-        val state = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
-        val last = state.getString(KEY_LAST_DAY, "").orEmpty()
-        // a new day is told once the job is done with it (INSPIRE has most of its papers), or at the morning's last
-        // try as it is; until then it counts as not come yet (the picks found by then may grow)
-        val isNew = day != null && day.day > last &&
-            (day.complete || manual || Plan.lastTry(ZonedDateTime.now(), morning))
-        // no new day yet: GitHub's own schedule is late by hours some days, so the jobs are started from here
-        // (a scheduled run: Monday to Friday, at most once in 25 minutes, failures only logged; "Check picks now": always)
-        var asked: String? = null
-        // (also while the new day is unfinished: each picks run adds what INSPIRE has brought since)
-        val finished = isNew && day?.complete == true
-        if (!finished && (manual || Plan.dispatchDue(ZonedDateTime.now(), state.getLong(KEY_DISPATCHED, 0)))) {
-            state.edit { putLong(KEY_DISPATCHED, System.currentTimeMillis()) }
-            asked = startJobs(conn)
-        }
-        if (day != null && (isNew || manual)) {
-            if (day.count == 0 && manual) Notify.message(ctx, "No picks left to decide",
-                "All of ${day.day}'s picks have a swipe." + (asked?.let { " $it" } ?: ""))
-            Notify.morning(ctx, day)                     // the picks (if any undecided) and the famous names' papers
-            if (manual && !isNew && day.count > 0 && asked != null) Notify.note(ctx, "No new picks yet", "The newest are ${day.day}'s. $asked")
-            if (isNew && (day.complete || !manual)) state.edit { putString(KEY_LAST_DAY, day.day) }   // ("Check picks now" on an unfinished day: the morning still tells it)
-        } else if (manual) {
-            Notify.message(ctx, "No picks yet", "picks.json has no days yet." + (asked?.let { " $it" } ?: ""))
-        }
-        Log.i(TAG, "picks: newest ${day?.day} (complete ${day?.complete}), ${day?.count} undecided, ${day?.alerts?.size} alerts, last told $last, new $isNew, manual $manual")
-        if (!manual) schedule(ctx, Plan.nextRun(ZonedDateTime.now(), isNew, morning))
+        if (manual) showAll(ctx, conn, day) else tellNew(ctx, conn, day)
         Result.success()
     }
 
-    /**
-     * Starts the library's picks and feed workflows; the sentence "Check picks now" adds to its message. A failure is
-     * only logged (a scheduled run never tells of it).
-     */
-    private fun startJobs(conn: Library.Conn): String {
-        var picksWhy: String? = null
-        for (w in listOf("picks.yml", "feed.yml")) {
-            val code = try { GitHub.dispatch(conn, w) } catch (e: IOException) { Log.w(TAG, "dispatch $w", e); -1 }
-            if (code == 204) Log.i(TAG, "dispatch $w: started")
-            else {
-                Log.w(TAG, "dispatch $w: $code")
-                if (w == "picks.yml") picksWhy = if (code < 0) "no answer" else "error $code"
+    /** A scheduled check: what [Plan.check] says, done; then the next run. */
+    private fun tellNew(ctx: Context, conn: Library.Conn, day: DayPicks?) {
+        val now = ZonedDateTime.now()
+        val state = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
+        val c = Plan.check(now, morningTime(ctx), day, state.getString(KEY_LAST_DAY, "").orEmpty(),
+            state.getStringSet(KEY_TOLD, null), state.getLong(KEY_DISPATCHED, 0), Notify.famousOn(ctx))
+        if (day != null && c.told != null) {
+            if (!c.news.isEmpty) {
+                Notify.tell(ctx, day, c.news, c.told)
+                Notify.note(ctx, null)                   // (an earlier "More picks may come": they have)
             }
+            state.edit { putString(KEY_LAST_DAY, day.day); putStringSet(KEY_TOLD, c.told.kept()) }
         }
-        return if (picksWhy == null) ASKED else "Could not ask GitHub to make the newest picks ($picksWhy)."
+        if (c.job != null) startJob(ctx, conn, c.job, now)
+        Log.i(TAG, "picks: newest ${day?.day} (complete ${day?.complete}), expected ${Plan.expectedDay(now)}, told " +
+            "${c.news.picks.size} picks and ${c.news.alerts.size + c.news.more.size} alerts, job ${c.job}, next ${c.next}")
+        schedule(ctx, c.next)
     }
 
-    /** A failure worth trying again soon (no answer, GitHub's 5xx): WorkManager's backoff, a few times. */
+    /**
+     * "Check picks now": all the newest day's picks without a swipe and its alerts, told before or not (and what is told
+     * stays as it was: the scheduled checks go on as if this one had not been), the job for what is missing, and a note
+     * on it.
+     */
+    private fun showAll(ctx: Context, conn: Library.Conn, day: DayPicks?) {
+        val now = ZonedDateTime.now()
+        val expected = Plan.expectedDay(now)
+        val asked = Plan.job(day, expected)?.let { startJob(ctx, conn, it, now) }
+        if (day != null) {
+            val all = day.news(Told(), Notify.famousOn(ctx))
+            Notify.tell(ctx, day, all, Told() + all)
+        }
+        Notify.note(ctx, Picks.checkedNote(day, expected, asked))
+        Log.i(TAG, "picks, asked for: newest ${day?.day} (complete ${day?.complete}), expected $expected, " +
+            "${day?.count} undecided, ${day?.alerts?.size} alerts")
+    }
+
+    /**
+     * Starts one of the library's workflows; the sentence "Check picks now" adds to its note. A failure is only logged (a
+     * scheduled check never tells of it), and the next check may try again: only a start counts for [Plan.jobDue].
+     */
+    private fun startJob(ctx: Context, conn: Library.Conn, workflow: String, now: ZonedDateTime): String {
+        val code = try { GitHub.dispatch(conn, workflow) } catch (e: IOException) { Log.w(TAG, "dispatch $workflow", e); -1 }
+        if (code != 204) {
+            Log.w(TAG, "dispatch $workflow: $code")
+            return "Could not ask GitHub to make the newest picks (${if (code < 0) "no answer" else "error $code"})."
+        }
+        Log.i(TAG, "dispatch $workflow: started")
+        ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit { putLong(KEY_DISPATCHED, now.toInstant().toEpochMilli()) }
+        return ASKED
+    }
+
+    /**
+     * A failure worth trying again soon (no answer, GitHub's 5xx): WorkManager's backoff, twice; then the next run as
+     * while a day is unfinished.
+     */
     private fun again(ctx: Context, manual: Boolean, why: String): Result {
         if (manual) {
-            Notify.message(ctx, "Could not check the picks", why)
+            Notify.note(ctx, Note("Could not check the picks", why))
             return Result.success()
         }
-        if (runAttemptCount < MAX_ATTEMPTS) return Result.retry()
-        schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morningTime(ctx)))
+        if (runAttemptCount < MAX_RETRIES) return Result.retry()
+        schedule(ctx, Plan.nextRun(ZonedDateTime.now(), finished = false, morningTime(ctx)))
         return Result.success()
     }
 
-    /** Nothing to do until tomorrow (no picks.json, the token refused). */
+    /** Nothing to do until tomorrow (no library, no picks.json, the token refused). */
     private fun done(ctx: Context, manual: Boolean, title: String, text: String): Result {
-        if (manual) Notify.message(ctx, title, text)
+        if (manual) Notify.note(ctx, Note(title, text))
         else schedule(ctx, Plan.nextMorning(ZonedDateTime.now(), morningTime(ctx)))
         return Result.success()
     }
@@ -134,12 +144,13 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         const val NOW = "picks-now"
         const val KEY_MANUAL = "manual"
         const val STATE = "state"
-        const val KEY_LAST_DAY = "lastDay"
+        private const val KEY_LAST_DAY = "lastDay"
+        private const val KEY_TOLD = "told"                  // (of lastDay: see Told.kept)
         private const val KEY_MORNING = "morningMinutes"
         private const val KEY_DISPATCHED = "dispatchedAt"
         private const val ASKED = "Asked GitHub to make the newest picks: the first come as soon as arXiv's list is " +
             "read, the rest as INSPIRE gets the day's papers (usually 8–9:30 in Amsterdam)."
-        private const val MAX_ATTEMPTS = 6
+        private const val MAX_RETRIES = 2
 
         private fun request(delay: Duration, manual: Boolean) = OneTimeWorkRequestBuilder<PicksWorker>()
             .setInitialDelay(if (delay.isNegative) Duration.ZERO else delay)
@@ -161,12 +172,15 @@ class PicksWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             return if (m in 0 until 24 * 60) LocalTime.of(m / 60, m % 60) else Plan.DEFAULT_MORNING
         }
 
-        /** A new morning time: kept, and the daily run moved to its next occurrence (the waiting one replaced). */
+        /**
+         * A new morning time: kept, and the waiting run moved to it; when today's has passed, one in 30 minutes goes on
+         * with the day (it may be unfinished).
+         */
         fun setMorningTime(ctx: Context, t: LocalTime) {
             ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit { putInt(KEY_MORNING, t.hour * 60 + t.minute) }
             val now = ZonedDateTime.now()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
-                DAILY, ExistingWorkPolicy.REPLACE, request(Duration.between(now, Plan.nextMorning(now, t)), false))
+                DAILY, ExistingWorkPolicy.REPLACE, request(Duration.between(now, Plan.nextRun(now, finished = false, t)), false))
         }
 
         /** At launch, after an update or a reboot: the next morning, unless a run is already waiting. */

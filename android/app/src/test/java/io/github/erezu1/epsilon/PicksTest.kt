@@ -4,8 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class PicksTest {
 
@@ -58,24 +56,7 @@ class PicksTest {
         for ((tex, plain) in cases) assertEquals(tex, plain, Picks.plainTitle(tex))
     }
 
-    private val zone = ZoneId.of("America/New_York")
-    private fun at(s: String) = ZonedDateTime.of(java.time.LocalDateTime.parse(s), zone)
-
-    @Test fun schedule() {
-        // no new day yet: every 30 minutes until 12:00, then the next morning
-        assertEquals(at("2026-12-14T09:00"), Plan.nextRun(at("2026-12-14T08:30"), false))
-        assertEquals(at("2026-12-14T12:00"), Plan.nextRun(at("2026-12-14T11:30"), false))
-        assertEquals(at("2026-12-15T08:30"), Plan.nextRun(at("2026-12-14T11:45"), false))
-        assertEquals(at("2026-12-15T08:30"), Plan.nextRun(at("2026-12-14T14:00"), false))
-        // a new day found: the next morning
-        assertEquals(at("2026-12-15T08:30"), Plan.nextRun(at("2026-12-14T08:31"), true))
-        // early (a run held back from the day before): this morning's 08:30
-        assertEquals(at("2026-12-14T08:30"), Plan.nextRun(at("2026-12-14T02:00"), true))
-        assertEquals(at("2026-12-14T08:30"), Plan.nextMorning(at("2026-12-14T08:29")))
-        assertEquals(at("2026-12-15T08:30"), Plan.nextMorning(at("2026-12-14T08:30")))
-    }
-
-    /** With -Ppicks=<picks.json> [-Pswipes=<swipes.json>]: what the morning note would say for these files. */
+    /** With -Ppicks=<picks.json> [-Pswipes=<swipes.json>]: what the group's summary would say for these files. */
     @Test fun realFiles() {
         val p = System.getProperty("picks") ?: return
         val s = System.getProperty("swipes")?.let { File(it).readText() }

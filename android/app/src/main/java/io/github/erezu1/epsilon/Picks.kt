@@ -2,9 +2,12 @@ package io.github.erezu1.epsilon
 
 import org.json.JSONObject
 import java.text.Normalizer
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
- * One day of picks as the morning note tells it: the picks with no swipe yet, best first, and their titles; and the
+ * One day of picks as the notifications tell it: the picks with no swipe yet, best first, and their titles; and the
  * day's alerts (papers by a really famous author) not swiped away ("no").
  */
 data class DayPicks(
@@ -14,19 +17,66 @@ data class DayPicks(
     val alerts: List<Alert> = emptyList(),
     val cards: List<Pick> = emptyList(),
     /** The job is done with the day (INSPIRE has 80% of its papers, or 16 hours have passed); before, picks are added as INSPIRE brings them. */
-    val complete: Boolean = true
+    val complete: Boolean = true,
+    /** How many of the day's papers INSPIRE has, and how many there are (picks.json's `inspire`; null in older days). */
+    val inspire: Pair<Int, Int>? = null
 ) {
     val count: Int get() = undecided.size
     val heading: String get() = if (count == 1) "1 pick for you" else "$count picks for you"
 
     /**
-     * The picks with a notification of their own, best first: at most [Pick.MAX_A_DAY], and not one whose alert is
-     * shown (its "New paper by" notification already opens it); [alertsShown] false (the "Famous names" channel off):
-     * every pick.
+     * What there is to tell when [told] has been: the picks and the alerts not told yet, with a notification each, at
+     * most [Pick.MAX_A_DAY] and [Alert.MAX_A_DAY] over the whole day, and the alerts past those together. A paper is
+     * told once: not as a pick when its alert is (its "New paper by" notification already opens it), nor as an alert
+     * when it was told as a pick. [alertsShown] false (the "Famous names" channel off): the picks only, every one.
      */
-    fun ownNotifications(alertsShown: Boolean): List<Pick> {
-        val alerted = if (alertsShown) alerts.take(Alert.MAX_A_DAY).map { it.id }.toSet() else emptySet()
-        return cards.filter { it.id !in alerted }.take(Pick.MAX_A_DAY)
+    fun news(told: Told, alertsShown: Boolean): News {
+        val fresh = if (alertsShown) alerts.filter { it.id !in told } else emptyList()
+        val own = fresh.take((Alert.MAX_A_DAY - told.alerts.size).coerceAtLeast(0))
+        val past = fresh.drop(own.size)
+        val alerted = told.alerts + own.map { it.id }
+        val picks = cards.filter { it.id !in told.picks && it.id !in alerted }
+            .take((Pick.MAX_A_DAY - told.picks.size).coerceAtLeast(0))
+        // (the one notification for all past the cap: a new one among them has it say the new number)
+        return News(picks, own, if (past.isEmpty()) past else alerts.filter { it in past || it.id in told.more })
+    }
+}
+
+/** What one check tells: a notification for each of [picks] and [alerts], and one for [more] (the alerts past the cap). */
+data class News(val picks: List<Pick> = emptyList(), val alerts: List<Alert> = emptyList(), val more: List<Alert> = emptyList()) {
+    val isEmpty: Boolean get() = picks.isEmpty() && alerts.isEmpty() && more.isEmpty()
+}
+
+/**
+ * What has been told of a day, by arXiv id: the picks and the alerts that had a notification of their own (kept apart
+ * for their caps), and the alerts that were only counted in "N more papers by famous names".
+ */
+data class Told(val picks: Set<String> = emptySet(), val alerts: Set<String> = emptySet(), val more: Set<String> = emptySet()) {
+    operator fun contains(id: String): Boolean = id in picks || id in alerts || id in more
+
+    operator fun plus(n: News) =
+        Told(picks + n.picks.map { it.id }, alerts + n.alerts.map { it.id }, more + n.more.map { it.id })
+
+    /** As the device keeps it: one set of strings, "pick:2612.18540". */
+    fun kept(): Set<String> =
+        (picks.map { "pick:$it" } + alerts.map { "alert:$it" } + more.map { "more:$it" }).toSet()
+
+    companion object {
+        private fun read(kept: Set<String>): Told {
+            fun of(kind: String) = kept.filter { it.startsWith("$kind:") }.map { it.substringAfter(':') }.toSet()
+            return Told(of("pick"), of("alert"), of("more"))
+        }
+
+        /**
+         * What has been told of [day], from what the device keeps: the last day told about and its list. A later day:
+         * nothing yet. The same day without a list ([kept] null: version 1.5 told it, and kept only the day): all it
+         * holds now.
+         */
+        fun of(day: DayPicks, lastDay: String, kept: Set<String>?): Told = when {
+            day.day != lastDay -> Told()
+            kept == null -> Told() + day.news(Told(), alertsShown = true)
+            else -> read(kept)
+        }
     }
 }
 
@@ -46,7 +96,7 @@ data class Pick(val id: String, val title: String, val authors: List<String>, va
     val notificationId: Int get() = notificationId(id)
 
     companion object {
-        /** Picks a day with a notification each; the rest are in Explore's deck (the group's summary opens it). */
+        /** Picks a day with a notification each, over all its checks; the rest are in Explore's deck (the summary opens it). */
         const val MAX_A_DAY = 10
 
         fun notificationId(arxivId: String): Int {
@@ -71,7 +121,7 @@ data class Alert(val id: String, val names: List<String>, val title: String, val
 
     companion object {
         const val MAX_AUTHORS = 8
-        /** Alerts a day with a notification each; past these, one "N more papers by famous names". */
+        /** Alerts a day with a notification each, over all its checks; past these, one "N more papers by famous names". */
         const val MAX_A_DAY = 5
 
         fun notificationId(arxivId: String): Int {
@@ -79,13 +129,13 @@ data class Alert(val id: String, val names: List<String>, val title: String, val
             return if (h in 0..99) h + 100 else h           // (1 to 99: the app's other notifications)
         }
 
-        /** The "N more papers by famous names" line for the alerts past [MAX_A_DAY]; null when there are none. */
-        fun moreHeading(alerts: List<Alert>): String? {
-            val n = alerts.size - MAX_A_DAY
-            return if (n <= 0) null else if (n == 1) "1 more paper by famous names" else "$n more papers by famous names"
-        }
+        /** The heading of the one notification for the [n] alerts past [MAX_A_DAY]. */
+        fun moreHeading(n: Int): String = if (n == 1) "1 more paper by famous names" else "$n more papers by famous names"
     }
 }
+
+/** A plain message of the app's own, beside the papers' notifications. */
+data class Note(val title: String, val text: String)
 
 /**
  * picks.json and swipes.json read as docs/picks-design.md describes them (no Android in here, so the
@@ -139,7 +189,28 @@ object Picks {
             val authors = strings(card?.optJSONArray("authors")).ifEmpty { names }
             alerts.add(Alert(id, names.ifEmpty { authors.take(1) }, title, authors))
         }
-        return DayPicks(d.optString("day"), undecided, titles, alerts, cards, d.optBoolean("complete", false))
+        val inspire = d.optJSONArray("inspire")?.let { it.optInt(0, -1) to it.optInt(1, -1) }   // ([have, total])
+            ?.takeIf { it.first >= 0 && it.second > 0 }
+        return DayPicks(d.optString("day"), undecided, titles, alerts, cards, d.optBoolean("complete", false), inspire)
+    }
+
+    /**
+     * What "Check picks now" says beside the [day]'s picks it shows: that the [expected] day's are not there yet, that
+     * more may come, or that none are left to decide; null when the picks say it all. [asked]: the sentence on the job
+     * it started, null when there was none to start.
+     */
+    fun checkedNote(day: DayPicks?, expected: LocalDate, asked: String?): Note? {
+        fun text(vararg s: String?) = s.filterNotNull().joinToString(" ")
+        if (day == null) return Note("No picks yet", text("picks.json has no days yet.", asked))
+        val none = if (day.count == 0) "No picks left to decide." else null
+        return when (Plan.job(day, expected)) {
+            Plan.FEED -> Note(expected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US) + "'s picks are not ready yet",
+                text(none, asked))
+            Plan.PICKS -> Note("More picks may come", text(none,
+                day.inspire?.let { (have, total) -> "INSPIRE has $have of $total of the day's papers so far." }
+                    ?: "INSPIRE does not have all of the day's papers yet.", asked))
+            else -> if (none == null) null else Note("No picks left to decide", "All of ${day.day}'s picks have a swipe.")
+        }
     }
 
     private fun strings(a: org.json.JSONArray?): List<String> {
