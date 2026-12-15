@@ -12,7 +12,9 @@ data class DayPicks(
     val undecided: List<String>,
     val titles: List<String>,
     val alerts: List<Alert> = emptyList(),
-    val cards: List<Pick> = emptyList()
+    val cards: List<Pick> = emptyList(),
+    /** The job is done with the day (INSPIRE has 80% of its papers, or 16 hours have passed); before, picks are added as INSPIRE brings them. */
+    val complete: Boolean = true
 ) {
     val count: Int get() = undecided.size
     val heading: String get() = if (count == 1) "1 pick for you" else "$count picks for you"
@@ -137,7 +139,7 @@ object Picks {
             val authors = strings(card?.optJSONArray("authors")).ifEmpty { names }
             alerts.add(Alert(id, names.ifEmpty { authors.take(1) }, title, authors))
         }
-        return DayPicks(d.optString("day"), undecided, titles, alerts, cards)
+        return DayPicks(d.optString("day"), undecided, titles, alerts, cards, d.optBoolean("complete", false))
     }
 
     private fun strings(a: org.json.JSONArray?): List<String> {

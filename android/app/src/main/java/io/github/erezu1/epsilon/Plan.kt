@@ -41,6 +41,16 @@ object Plan {
         return lastAtMs <= 0 || ms < lastAtMs || ms - lastAtMs >= DISPATCH_EVERY.toMillis()
     }
 
+    /**
+     * Whether a run at [now] is the morning's last (the next would be past the window, or the morning is over): a new
+     * day the job is not done with yet (INSPIRE still coming) is told then, as it is, rather than not at all.
+     */
+    fun lastTry(now: ZonedDateTime, morning: LocalTime = DEFAULT_MORNING): Boolean {
+        if (now.toLocalTime().isBefore(morning)) return false
+        val end = now.toLocalDate().atTime(windowEnd(morning)).atZone(now.zone)
+        return now.plus(EVERY).isAfter(end)
+    }
+
     /** The run after one at [now] that found a new day ([foundNew]) or not. */
     fun nextRun(now: ZonedDateTime, foundNew: Boolean, morning: LocalTime = DEFAULT_MORNING): ZonedDateTime {
         if (!foundNew && !now.toLocalTime().isBefore(morning)) {

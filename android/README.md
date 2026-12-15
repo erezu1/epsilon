@@ -16,7 +16,9 @@ screen and adds what a web page cannot: a morning notification of the day's pape
   library once inside the app (Settings, as on the web). "Forget the token" there forgets it here too.
 - **The morning notification**: at 08:30, or the time chosen (WorkManager, inexact) the app reads `picks.json` and `swipes.json`
   from the library repo (GitHub's contents API, raw). When the newest day is newer than the last one it told
-  about, and some of its picks have no swipe yet, it posts one notification per such pick (at most 10, best
+  about, and the job is done with it (picks.json `complete`: INSPIRE has most of its papers; until then picks are
+  still being added, and the run counts as finding nothing new), or this is the morning's last try (then as it is),
+  and some of its picks have no swipe yet, it posts one notification per such pick (at most 10, best
   first): its title (TeX turned into plain text: AdS$_3$ as AdS₃), its strongest reason as the text ("27 references
   in common"; no reason: the authors), the authors and every reason when expanded; only the first makes a sound.
   Tapping one opens Explore at that paper with its abstract open (the web app's `?v=new&a=<arXiv id>`, or, the
