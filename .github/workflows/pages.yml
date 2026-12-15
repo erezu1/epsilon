@@ -7,6 +7,7 @@ on:
     paths: ["viewer/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
+  actions: write        # (a fresh run, below)
   contents: read
   pages: write
   id-token: write
@@ -32,3 +33,10 @@ jobs:
           path: viewer
       - id: deploy
         uses: actions/deploy-pages@v4
+      # GitHub loses the uploaded site now and then ("No artifacts named github-pages"), and running the same run again
+      # does not help; a fresh one does (once: a run started this way does not start another)
+      - name: A fresh run after a failed one
+        if: failure() && github.event_name == 'push'
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
