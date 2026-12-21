@@ -45,7 +45,7 @@ FAME_DAYS = 45              # an author's citation total is asked again after th
 
 DEFAULT_PLACES = [
     ["IAS", r"Inst\. Advanced Study"], ["Princeton", r"^Princeton U"], ["Harvard", r"^Harvard U"],
-    ["Stanford", r"^Stanford U"], ["Caltech", r"^Caltech"], ["KITP", r"KITP"], ["MIT", r"^MIT\b"],
+    ["Stanford", r"^Stanford U|^SLAC"], ["Caltech", r"^Caltech"], ["KITP", r"KITP"], ["MIT", r"^MIT\b"],
     ["Perimeter", r"^Perimeter"], ["Berkeley", r"^UC, Berkeley|Berkeley, LBL"], ["Weizmann", r"^Weizmann"],
     ["CERN", r"^CERN"], ["Cambridge", r"^Cambridge U\., DAMTP|^Cambridge U\.$"], ["Oxford", r"^Oxford U"],
     ["ETH Zürich", r"Zurich, ETH"], ["Simons Center", r"Simons Ctr|^Stony Brook U"], ["Chicago", r"^Chicago U"],
