@@ -99,7 +99,9 @@ like reading.json; a 409 (someone else wrote) re-reads, merges by id (the later 
   stored as `{"name": ...}` and matched by name.
 - `places`: [shown name, pattern matched against INSPIRE affiliations]; a place typed in the app gets its name as
   the pattern (escaped).
-- `notable`: 0 (off), 0.5 (a nudge), 1 (strong: can pick a paper alone).
+- `notable`: 0 (off), 0.5 (a nudge), 1 (strong). At strong a very highly cited author comes close to a pick alone; a
+  listed place counts half the way to one (21 Dec 2026, Erez: "stronger boost, not alone"), so a place picks a paper
+  together with a little more (shared references, an author the reader cites).
 - `topics`: phrases found in the title or abstract, word for word in a row; `less`: phrases held against a paper.
 - `forget`: author keys whose learned weight the reader removed.
 - `alerts`: false leaves `alerts` out of picks.json (absent means true). The Android app also lets the "Famous

@@ -385,9 +385,9 @@ def score(item, rec, circle, taste, famous):
             for nm, pat in taste.get("places", []):
                 if re.search(pat, af.get("value", "")) and nm not in places:
                     places.append(nm)
-    if places:
-        parts["place"] = 8 * nt
-        reasons.append((round(8 * nt), "place", " · ".join(places[:3])))
+    if places:                              # (half the way to a pick: with a little more, a pick; 21 Dec 2026)
+        parts["place"] = PLACE * nt
+        reasons.append((round(PLACE * nt), "place", " · ".join(places[:3])))
 
     tw = words(item["title"] + " " + item.get("abstract", ""))
     more = [t for t in taste.get("topics", []) if phrase_in(t, tw)]
@@ -409,6 +409,7 @@ def kfmt(n):
 
 
 THRESHOLD = 38            # a typical day: 3 to 7 picks, about 5 (10 days, Nov 30 - Dec 11 2026)
+PLACE = THRESHOLD / 2     # a listed place, at "Strong" (A nudge: half that); about 1.5 more picks a day (Dec 11-21)
 # a really famous author, for the alerts: many citations, and many a paper (a total alone is a prolific author's too:
 # Odintsov, 78k over 782 papers, is out; Vafa, 83k over 365, and Arkani-Hamed, 56k over 150, are in)
 STAR_CITES, STAR_AVG = 30000, 150
