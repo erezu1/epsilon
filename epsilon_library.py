@@ -193,9 +193,16 @@ def main_tex(folder):
     cands = []
     for f in Path(folder).rglob("*.tex"):
         t = f.read_text(errors="replace")
-        if (re.search(r"^[^%\n]*\\documentclass", t, re.M) and "\\begin{document}" in t) or \
+        if (re.search(r"^[^%\n]*\\document(?:class|style)", t, re.M) and "\\begin{document}" in t) or \
                 re.search(r"^[ \t]*\\input\s+(harvmac|lanlmac)\b", t, re.M):          # (a harvmac paper is read too)
             cands.append((len(t), str(f)))
+    if not cands:                      # (\\documentclass in a file it takes in: \\input{preamble}, then the paper)
+        for f in Path(folder).rglob("*.tex"):
+            t = f.read_text(errors="replace")
+            for m in re.finditer(r"^[^%\n]*\\(?:input|include)\s*\{?\s*([^\s{}%]+)", t.split("\\begin{document}")[0], re.M):
+                g = f.parent / (m.group(1) if m.group(1).endswith(".tex") else m.group(1) + ".tex")
+                if "\\begin{document}" in t and g.is_file() and re.search(r"^[^%\n]*\\documentclass", g.read_text(errors="replace"), re.M):
+                    cands.append((len(t), str(f)))
     return Path(max(cands)[1]) if cands else None
 
 

@@ -42,13 +42,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 AUTO = "l2m-auto-"
-__version__ = "0.6"
+__version__ = "0.7"
 DOC_FORMAT = "l2m-doc"   # the document this tool writes (see DOCUMENT.md)
 DOC_VERSION = 1
 
 VERB_ENVS = ("verbatim", "verbatim*", "Verbatim", "lstlisting", "minted", "comment", "BVerbatim", "alltt")
 SINGLE_MATH = ("equation", "equation*", "displaymath", "multline", "multline*", "math")
 ROW_MATH = ("align", "gather", "eqnarray", "flalign", "alignat", "xalignat", "xxalignat")
+INNER_MATH = ("array", "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix", "aligned",
+              "alignedat", "gathered", "split", "cases", "dcases")          # (only ever inside a formula)
 ROW_SEP = r"\\\\\*?(?:\s*\[[^\]]*\])?"
 FLOATS = ("figure", "figure*", "table", "table*", "wrapfigure", "wraptable", "sidewaysfigure",
           "sidewaystable", "subfigure", "subtable", "SCfigure", "margintable", "marginfigure")
@@ -86,6 +88,8 @@ FORMAT = {
     "uline": ("<u>", "</u>"), "textsuperscript": ("<sup>", "</sup>"), "textsubscript": ("<sub>", "</sub>"),
     "mbox": ("", ""), "hbox": ("", ""), "vbox": ("", ""), "vtop": ("", ""), "text": ("", ""), "enquote": ("\u201c", "\u201d"),
     "mathrm": ("", ""), "textup": ("", ""), "nolinkurl": ("<code>", "</code>"), "fbox": ("", ""),
+    "smash": ("", ""), "rlap": ("", ""), "llap": ("", ""), "clap": ("", ""), "acro": ("", ""), "ac": ("", ""), "acs": ("", ""),
+    "sout": ("<s>", "</s>"), "st": ("<s>", "</s>"), "subcaption": ("", ""),
     "caps": ('<span class="sc">', "</span>"), "textcircled": ("(", ")"),
     "centerline": ("", ""), "leftline": ("", ""), "rightline": ("", ""), "shortstack": ("", ""),
     "makecell": ("", ""), "mathit": ("<em>", "</em>"), "mathbf": ("<strong>", "</strong>"),
@@ -113,11 +117,18 @@ IGNORE0 = ("begingroup", "endgroup", "ignorespacesafterend", "ignorespaces", "lo
            "appendix", "notoc", "toccontinuoustrue", "fi", "else", "iffalse", "iftrue", "normalsize",
            # plain TeX's page making (harvmac papers and the like): nothing on a screen
            "goodbreak", "eject", "supereject", "midinsert", "topinsert", "pageinsert", "endinsert", "filbreak",
-           "noblackbox", "nopagenumbers", "magstep", "magstephalf")
+           "noblackbox", "nopagenumbers", "magstep", "magstephalf",
+           "allowdisplaybreaks", "ContinuedFloat", "hrule", "ifhmode", "ifvmode", "center", "suppressfloats",
+           "flushleft", "flushright", "phantomsubcaption", "compress", "onehalfspacing",
+           "singlespacing", "doublespacing", "makeatletter", "makeatother", "flushcolumns", "justifying", "tabularnewline")
 # plain TeX's lengths, set with = (\epsfxsize=3in, \baselineskip=16pt plus 2pt): the setting skipped
-DIMS = ("magnification", "epsfxsize", "epsfysize", "baselineskip", "leftskip", "rightskip", "parindent", "parskip", "hsize", "vsize",
+DIMS = ("magnification", "epsfxsize", "epsfysize", "baselineskip", "leftskip", "rightskip", "parindent", "parskip", "hsize", "vsize", "textwidth", "linewidth", "columnwidth", "textheight",
         "hoffset", "voffset", "abovedisplayskip", "belowdisplayskip", "footskip", "topskip", "lineskip",
-        "lineskiplimit", "hfuzz", "vfuzz", "overfullrule", "jot", "mathsurround", "tolerance", "emergencystretch")
+        "lineskiplimit", "hfuzz", "vfuzz", "overfullrule", "parfillskip", "jot", "mathsurround", "emergencystretch", "unitlength")
+# and its whole numbers (\tolerance=1000), which take no unit
+NUMBERS = ("clubpenalty", "widowpenalty", "displaywidowpenalty", "brokenpenalty", "interfootnotelinepenalty", "interlinepenalty",
+           "hyphenpenalty", "exhyphenpenalty", "binoppenalty", "relpenalty", "predisplaypenalty", "postdisplaypenalty",
+           "penalty", "tolerance", "pretolerance", "looseness", "hbadness", "vbadness")
 IGNORE1 = ("vspace", "tikzsetnextfilename", "vspace*", "pagestyle", "thispagestyle", "index", "glossary", "hypersetup",
            "enlargethispage", "graphicspath", "setcitestyle", "captionsetup", "bibliographystyle", "nocite",
            "pagenumbering",
@@ -125,8 +136,11 @@ IGNORE1 = ("vspace", "tikzsetnextfilename", "vspace*", "pagestyle", "thispagesty
            "hphantom", "vphantom", "color", "urlstyle", "hyphenation", "setstretch", "input",
            "include", "includeonly", "arxivnumber", "preprint", "pacs", "subjclass", "noalign",
            "twocolumngrid", "onecolumngrid", "affiliationnote",
+           "fontencoding", "fontfamily", "fontseries", "fontshape", "mathversion", "newsavebox", "arrayrulecolor", "rowcolor", "hhline", "orcid", "addvspace", "needspace",
+           "Needspace", "allowdisplaybreaks*", "pdfbookmark", "bookmarksetup", "sisetup", "tcbset", "usetikzlibrary",
            "orcidlink", "includepdf", "AddToShipoutPicture", "AddToShipoutPictureBG", "thispagestyle")
-IGNORE2 = ("addtolength", "setcounter", "addtocounter", "numberwithin", "setuptodonotes")
+IGNORE2 = ("fontsize", "addtocontents", "crefalias", "settowidth", "settoheight", "settodepth", "addtolength", "setcounter", "addtocounter", "numberwithin", "setuptodonotes")
+TWO_ARGS = ("parbox", "raisebox", "scalebox", "textcolor", "colorbox", "rotatebox", "foreignlanguage", "href", "hyperlink", "hypertarget")
 # what sets pictures up (TikZ styles, colours, lengths), with its number of arguments: it has no text of its own, and
 # the body's is given to LaTeX, with the body's definitions and in their order, before the pictures it draws
 PIC_SETUP = {"tikzset": 1, "pgfplotsset": 1, "pgfkeys": 1, "tikzfeynmanset": 1, "usetikzlibrary": 1,
@@ -215,6 +229,16 @@ def match_brace(s, i):
     raise ParseError("unbalanced braces near: " + s[i:i + 80].replace("\n", " "))
 
 
+def balanced(s):
+    """Whether the braces of S pair up."""
+    depth = 0
+    for m in re.finditer(r"\\.|[{}]", s, re.S):
+        depth += {"{": 1, "}": -1}.get(m.group(0), 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
 def read_group(s, i, newlines=True):
     """Read a {...} group starting at i (after whitespace). Returns (content, end) or (None, i)."""
     j = skip_ws(s, i, newlines)
@@ -274,6 +298,39 @@ def read_arg(s, i):
         m = re.match(r"\\([A-Za-z]+|.)", s[j:])
         return m.group(0), j + m.end()
     return s[j], j + 1
+
+
+def read_delimited(s, i, delims):
+    """The arguments of a macro defined with delimiters, \\def\\be#1\\ee{...}: delims is what stands before the first
+    argument and after each. Returns (arguments, index after them), or (None, i) where a delimiter is missing."""
+    def at(d, k):                                  # (a delimiter that is a command ends where its name does)
+        return s.startswith(d, k) and not (re.search(r"\\[A-Za-z]+$", d) and s[k + len(d):k + len(d) + 1].isalpha())
+    k = i
+    if delims[0]:
+        k = skip_ws(s, i)
+        if not at(delims[0], k):
+            return None, i
+        k += len(delims[0])
+    args = []
+    for d in delims[1:]:
+        if not d:
+            a, k = read_arg(s, k)
+            args.append(a or "")
+            continue
+        j = k
+        while j < len(s) and not at(d, j):
+            if s[j] == "{":
+                try:
+                    j = match_brace(s, j)
+                except ParseError:
+                    return None, i
+            else:
+                j += 2 if s[j] == "\\" else 1
+        if j >= len(s):
+            return None, i
+        args.append(s[k:j].strip())
+        k = j + len(d)
+    return args, k
 
 
 def read_opt(s, i):
@@ -351,6 +408,42 @@ def split_top_keep(s, pattern):
     return parts
 
 
+# the options of a \\documentstyle that are its class's own; the others are packages
+CLASS_OPTIONS = {"10pt", "11pt", "12pt", "twoside", "oneside", "twocolumn", "onecolumn", "titlepage", "leqno", "fleqn", "draft", "final",
+                 "aps", "prl", "prd", "prb", "pra", "prc", "preprint", "eqsecnum", "tighten", "floats", "amsmath", "amsfonts", "amssymb"}
+
+
+def modern_class(text, folder):
+    r"""LaTeX 2.09's \documentstyle[12pt,epsf]{article}, as \documentclass[12pt]{article} and \usepackage{epsf} (the packages TeX has)."""
+    m = re.search(r"(?m)^([^%\n]*)\\documentstyle\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", text)
+    if not m or re.search(r"(?m)^[^%\n]*\\documentclass", text):
+        return text
+    opts = [o.strip() for o in re.sub(r"%[^\n]*", "", m.group(2) or "").split(",") if o.strip()]
+    cls = m.group(3).strip()
+    rev = cls.startswith("revtex")
+    if rev or not (shutil.which("kpsewhich") is None or (folder / (cls + ".cls")).exists() or found_by_tex(cls + ".cls")):
+        cls = "revtex4-1" if rev else "article"
+    ams = {"amstex": "amsmath", "amssym": "amssymb", "amsmath": "amsmath", "amsfonts": "amsfonts", "amssymb": "amssymb"}
+    own = [o for o in opts if o in CLASS_OPTIONS and (rev or (o not in ams and not re.match(r"aps$|pr[a-dl]$|preprint|eqsecnum|tighten|floats", o)))]
+    packs = [ams.get(o, o) for o in opts if o not in own]
+    packs = [o for o in dict.fromkeys(packs) if (folder / (o + ".sty")).exists() or found_by_tex(o + ".sty")]
+    return (text[:m.start()] + m.group(1) + "\\documentclass[%s]{%s}\n" % (",".join(own), cls) +
+            "".join("\\usepackage{%s}\n" % o for o in packs) + text[m.end():])
+
+
+def found_by_tex(name):
+    try:
+        return subprocess.run(["kpsewhich", name], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def until_endinput(s):
+    """A file taken in, up to its \\endinput: LaTeX reads no further (in one document with the rest, it would stop there)."""
+    m = re.search(r"(?m)^(?![^\n]*\\if)[^\n{}]*?\\endinput(?![A-Za-z@])", s)
+    return s[:m.end() - len("\\endinput")] + "\n" if m else s
+
+
 def split_top(s, pattern):
     return [p for p, _ in split_top_keep(s, pattern)]
 
@@ -381,6 +474,14 @@ def strip_comments(text):
                         k += 1
                     d = line[k] if k < n else ""
                     e = line.find(d, k + 1) if d else -1
+                    j = e + 1 if e >= 0 else n
+                    continue
+                link = re.compile(r"\\(?:url|path|href)\s*\{").match(line, j)
+                if link:                              # (an address's %20 starts no comment; BibTeX's % at a line's end does)
+                    e = line.find("}", link.end())
+                    if e < 0 and line.endswith("%"):
+                        cut = n - 1
+                        break
                     j = e + 1 if e >= 0 else n
                     continue
                 j += 2
@@ -567,6 +668,7 @@ class Converter:
         self.image_cache = {}
         self.build = None
         self.expansions = 0
+        self.boxes = {}                  # (\sbox's content, by the box's name)
         self.id_map = {}
         self.font_names = set()          # (fonts a plain TeX paper declares, \font\eightrm=...: nothing here)
         self.all_fn = []
@@ -625,7 +727,7 @@ class Converter:
                 if p is None:
                     self.warn("could not find \\%s{%s}" % (m.group(1), name))
                 return m.group(0)
-            sub = strip_comments(p.read_text(errors="replace"))
+            sub = until_endinput(strip_comments(p.read_text(errors="replace")))
             return self.inline_inputs(sub, p.parent, depth + 1)
 
         def imp(m):                     # the import package: \import{dir}{file}, \subimport, \inputfrom, \includefrom
@@ -636,7 +738,7 @@ class Converter:
                 if p is None:
                     self.warn("could not find \\%s{%s}{%s}" % (m.group(1), d, name))
                 return m.group(0)
-            sub = strip_comments(p.read_text(errors="replace"))
+            sub = until_endinput(strip_comments(p.read_text(errors="replace")))
             return self.inline_inputs(sub, p.parent, depth + 1)
 
         text = re.sub(r"\\(subimport|import|inputfrom|includefrom|subinputfrom|subincludefrom)\*?\s*\{([^}]*)\}\s*\{([^}]*)\}", imp, text)
@@ -726,11 +828,20 @@ class Converter:
                 body, j = read_group(s, k)
                 nargs = len(re.findall(r"#\d", params))
                 self.macros[name] = dict(nargs=nargs, default=None, body=self.ifempty(body), math_only=False)
+                delims = [x.strip() for x in re.split(r"#\d", params)]
+                if nargs and any(delims):                      # (\def\be#1\ee{...}: what ends each argument)
+                    self.macros[name]["delims"] = delims
                 return j
             if cmd == "let":
                 mm = re.match(r"\s*\\([A-Za-z@]+)\s*=?\s*(\\[A-Za-z@]+|.)", s[i:])
                 if mm:
-                    self.macros[mm.group(1)] = dict(nargs=0, default=None, body=mm.group(2), math_only=False)
+                    name, src = mm.group(1), self.macros.get(mm.group(2)[1:])
+                    if name in self.macros and src and not src["nargs"] and src["body"].strip() == "\\" + name:
+                        # LaTeX's own command put back from its copy (\let\ring\r \def\r{...} ... \let\r\ring): the
+                        # paper's no more in running text; the formulas before it keep the paper's
+                        self.macros[name] = dict(self.macros[name], math_only=True)
+                    else:
+                        self.macros[name] = dict(nargs=0, default=None, body=mm.group(2), math_only=False)
                     return i + mm.end()
                 return i
             if cmd in ("newenvironment", "renewenvironment"):
@@ -931,31 +1042,57 @@ class Converter:
             return dict(title=title, style=style, numbered=not env.endswith("*"))
         return None
 
+    def outside_definitions(self, body, change):
+        """BODY with CHANGE made to it, but for the definitions in it (\\newcommand{\\be}{\\begin{equation}} there is no use of \\be)."""
+        kept = dict(self.macros), dict(self.env_defs), dict(self.thms), dict(self.warnings)
+        out, i = [], 0
+        for m in self.DEF_RE.finditer(body):
+            if m.start() >= i:
+                k = max(self.parse_definition(body, m), m.end())
+                out += [change(body[i:m.start()]), body[m.start():k]]
+                i = k
+        self.macros, self.env_defs, self.thms, self.warnings = kept
+        return "".join(out) + change(body[i:])
+
     def expand_env_shortcuts(self, body):
         """Expand argument-free macros such as \\be -> \\begin{equation}, so environments are visible."""
-        short = {k: d["body"] for k, d in self.macros.items() if d["nargs"] == 0 and self.expandable(k) and
+        short = {k: d["body"] for k, d in self.macros.items() if d["nargs"] == 0 and self.expandable(k, sty=True) and
                  k not in self.picture_macros() and re.search(r"\\(begin|end)\s*\{", d["body"])}
         if short:
             pat = re.compile(r"\\(%s)(?![A-Za-z@])" % "|".join(sorted(map(re.escape, short), key=len, reverse=True)))
             for _ in range(5):
-                new = pat.sub(lambda m: short[m.group(1)], body)
+                new = self.outside_definitions(body, lambda part: pat.sub(lambda m: short[m.group(1)], part))
                 if new == body:
                     break
                 body = new
-        return self.expand_display_shortcuts(body)
+        return self.outside_definitions(body, self.expand_display_shortcuts)
 
     DISPLAY_BEGIN = re.compile(r"\\begin\s*\{(equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}")
+
+    EMPHEQ = re.compile(r"\\begin\s*\{empheq\}\s*(?:\[[^\]]*(?:\[[^\]]*\][^\]]*)*\]\s*)?\{([a-z]+\*?)(?:=\d+)?\}")
+
+    def open_empheq(self, body):
+        """\\begin{empheq}[box=\\fbox]{align} ... \\end{empheq}: the align it draws, without the box."""
+        out, i = [], 0
+        for m in self.EMPHEQ.finditer(body):
+            e = re.compile(r"\\end\s*\{empheq\}").search(body, m.end())
+            if m.start() < i or not e:
+                continue
+            out.append(body[i:m.start()] + "\\begin{%s}%s\\end{%s}" % (m.group(1), body[m.end():e.start()], m.group(1)))
+            i = e.end()
+        return "".join(out) + body[i:]
 
     def expand_display_shortcuts(self, body):
         """Expand what writes a displayed formula through a definition of the paper's, so that it is one as an
         equation environment is (a block of its own, numbered, labelled): a macro with arguments, \\es{label}{formula},
-        and an environment of the paper's own, \\begin{calign} ... \\end{calign}, whose code holds equation and the like."""
+        and an environment of the paper's own, \\begin{calign} ... \\end{calign}, whose code holds equation and the like.
+        A heading made by a macro too (\\newcommand{\\sectiono}[1]{\\section{#1}\\setcounter{equation}{0}})."""
         envs = {k: d for k, d in self.env_defs.items() if not d["nargs"] and self.DISPLAY_BEGIN.search(d["begin"] or "")}
         for k, d in envs.items():
             body = re.sub(r"\\begin\s*\{%s\}" % re.escape(k), lambda m: d["begin"], body)
             body = re.sub(r"\\end\s*\{%s\}" % re.escape(k), lambda m: d["end"] or "", body)
-        macs = [k for k, d in self.macros.items() if d["nargs"] and self.expandable(k) and k not in self.picture_macros()
-                and re.fullmatch(r"[A-Za-z]+", k) and self.DISPLAY_BEGIN.search(d["body"])]
+        macs = [k for k, d in self.macros.items() if d["nargs"] and self.expandable(k, sty=True) and k not in self.picture_macros()
+                and re.fullmatch(r"[A-Za-z]+", k) and (d.get("delims") or self.DISPLAY_BEGIN.search(d["body"]) or self.BLOCK_CMD.search(d["body"]))]
         if not macs:
             return body
         pat = re.compile(r"\\(%s)(?![A-Za-z@])" % "|".join(sorted(map(re.escape, macs), key=len, reverse=True)))
@@ -984,10 +1121,11 @@ class Converter:
                          r"relax|protect|noexpand|the|advance|global|long|makeatletter|makeatother|setlength|"
                          r"renewcommand|newcommand|begingroup|endgroup|ifx|ifdim|ifnum)(?![A-Za-z])")
 
-    def expandable(self, name):
-        """Whether a user macro may be expanded in running text (not LaTeX internals or our own commands)."""
+    def expandable(self, name, sty=False):
+        """Whether a user macro may be expanded in running text (not LaTeX internals or our own commands).
+        sty: also one defined in a style file sent with the paper."""
         d = self.macros.get(name)
-        if not d or d["math_only"] or d.get("from_sty") or name in self.NATIVE:
+        if not d or d["math_only"] or (d.get("from_sty") and not sty) or name in self.NATIVE:
             return False
         # (a \relax in it, a plain TeX habit, \def\II{\relax{I\kern-.1em I}}, is nothing to fear)
         return not self.COMPLEX.search(re.sub(r"\\relax(?![A-Za-z])", "", d["body"]))
@@ -1036,6 +1174,10 @@ class Converter:
             if m:
                 env = m.group(1)
                 j = m.end()
+                if find_env_end(body, env, j) is None and (env in VERB_ENVS or env in ("equation", "multline") or env in ROW_MATH):
+                    out.append(body[i:j])                  # (never closed: warned of when it is converted)
+                    i = j
+                    continue
                 if env in VERB_ENVS:
                     _, after = env_end(body, j, env)
                     out.append(body[i:after])
@@ -1356,7 +1498,7 @@ class Converter:
             if d and re.search(r"\\%s(?![A-Za-z])" % re.escape(k), d["body"]):
                 looped |= {k, target}
         for name, d in self.macros.items():
-            if name in looped:
+            if name in looped or d.get("delims"):
                 continue
             if not (re.fullmatch(r"[A-Za-z]+", name) or re.fullmatch(r"[^A-Za-z\s{}\\%#$&^_~]", name)):
                 continue
@@ -1397,7 +1539,12 @@ class Converter:
         d = self.macros[name]
         args = []
         k = i
-        if d["nargs"] > 0:
+        if d.get("delims"):
+            args, k = read_delimited(s, i, d["delims"])
+            if args is None:
+                self.warn("\\%s without what ends it (%s)" % (name, " ".join(x for x in d["delims"] if x)))
+                return "", i
+        elif d["nargs"] > 0:
             if d["default"] is not None:
                 o, k2 = read_opt(s, k)
                 if o is None:
@@ -1559,7 +1706,8 @@ class Converter:
         full = name + star
         if name == "lmobilerunin":
             g, i = read_group(s, i)
-            out.append('<strong class="runin">%s</strong> ' % self.convert_inline(g or ""))
+            if (g or "").strip():
+                out.append('<strong class="runin">%s</strong> ' % self.convert_inline(g))
             return i
         if name == "texorpdfstring":
             g, i = read_group(s, i)
@@ -1744,6 +1892,8 @@ class Converter:
             a, i = read_arg(s, i)
             out.append(self.accent(name, a))
             return i
+        if name in NUMBERS:
+            return i + re.match(r"\s*=?\s*-?(?:\d+|\\@M+)?", s[i:]).end()
         if name in DIMS:
             m = re.match(r"\s*=?\s*-?[\d.]+\s*(true\s*)?(pt|em|ex|cm|mm|in|bp|pc|sp|dd|mu|\\[A-Za-z]+)?"
                          r"(\s*(plus|minus)\s*-?[\d.]+\s*(fil+|\w+))*", s[i:])
@@ -1776,6 +1926,53 @@ class Converter:
         if name in IGNORE2:
             _, i = read_group(s, i)
             _, i = read_group(s, i)
+            return i
+        if name == "rule":                             # (a line, or a strut: its lengths are no text)
+            _, i = read_opt(s, i)
+            _, i = read_group(s, i)
+            _, i = read_group(s, i)
+            return i
+        if name in ("sbox", "savebox"):                  # (a box kept, \sbox{\panel}{...}, and shown where \usebox{\panel} is)
+            box, i = read_arg(s, i)
+            _, i = read_opt(s, i)
+            _, i = read_opt(s, i)
+            g, i = read_group(s, i)
+            self.boxes[(box or "").strip()] = g or ""
+            return i
+        if name in ("usebox", "copy", "box") and read_arg(s, i)[0].strip() in self.boxes:
+            box, i = read_arg(s, i)
+            return self.boxes[box.strip()] + s[i:], 0
+        if name == "diagbox":                            # (a table's corner cell, the rows' name and the columns')
+            _, i = read_opt(s, i)
+            a, i = read_group(s, i)
+            b, i = read_group(s, i)
+            out.append(self.convert_inline(a or "") + " \\ " + self.convert_inline(b or ""))
+            return i
+        if name == "IfFileExists":
+            f, i = read_group(s, i)
+            yes, i = read_group(s, i)
+            no, i = read_group(s, i)
+            return ((yes if self.find_image(f or "") else no) or "") + s[i:], 0
+        if name == "captionof":
+            _, i = read_group(s, i)
+            _, i = read_opt(s, i)
+            g, i = read_group(s, i)
+            out.append(self.convert_inline(g or ""))
+            return i
+        if name in ("protected@edef", "protected@xdef"):    # (a definition of LaTeX's own: nothing to show)
+            i += re.match(r"\s*(?:\\[A-Za-z@]+)?", s[i:]).end()
+            _, i = read_group(s, i)
+            return i
+        if name == "usefont":
+            for _ in range(4):
+                _, i = read_group(s, i)
+            return i
+        if name in ("crefrange", "Crefrange"):
+            a, i = read_group(s, i)
+            b, i = read_group(s, i)
+            out.append(self.ref_html(a or "", name[:4]) + "\u2013" + self.ref_html(b or "", "ref"))
+            return i
+        if re.fullmatch(r"fa[A-Z][A-Za-z]*", name):       # (fontawesome's icons)
             return i
         if name in ("makebox", "framebox"):
             _, i = read_opt(s, i)
@@ -1824,6 +2021,8 @@ class Converter:
             body = s[j:end]
             if env == "math":
                 out.append(self.math(body, False))
+            elif env in INNER_MATH:
+                out.append(self.math("\\begin{%s}%s\\end{%s}" % (env, body, env), False))
             elif env in PICTURES:
                 out.append("\x00PICI%d\x00" % self.add_picture("\\begin{%s}%s\\end{%s}" % (env, body, env), False, env))
             elif env in SIZES or env in DECLS:
@@ -1835,6 +2034,9 @@ class Converter:
         if name == "end":
             _, i = read_group(s, i)
             return i
+        if self.expandable(name, sty=True):               # (from the paper's own style file)
+            exp, k = self.expand_macro(name, s, i)
+            return exp + s[k:], 0
         self.warn("unknown command \\%s (its argument is kept as text)" % name)
         g, j = read_group(s, i, newlines=False)
         if g is not None:
@@ -2332,12 +2534,13 @@ class Converter:
         if e >= 0:
             body = body[:e]
         items = []
-        for it in split_top(body, r"\\bibitem(?![A-Za-z])")[1:]:
+        # (at every \bibitem, whatever the braces before it: one reference left open does not take in all that follow)
+        for it in re.split(r"\\bibitem(?![A-Za-z])", body)[1:]:
             opt, j = read_opt(it, 0)
             key, j = read_group(it, j)
             if key is None:
                 continue
-            txt = it[j:]
+            txt = it[j:] if balanced(it[j:]) else drop_stray_braces(it[j:])
             txt = re.sub(r"\\penalty-?\d+", "", txt)
             txt = re.sub(r"\\(newblock|urlprefix|BibitemOpen|bibAnnoteFile|natexlab)(?![A-Za-z])", " ", txt)
             txt = re.sub(r"\\BibitemShut\s*\{[^}]*\}", "", txt)
@@ -2354,12 +2557,27 @@ class Converter:
             items.append('<li id="%s">%s<span class="reftext">%s</span></li>'
                          % (self.sid("cite:" + key),
                             ('<span class="refnum">[%s]</span>' % label) if label else "",
-                            self.convert_inline(txt.strip())))
+                            self.guarded(lambda: self.convert_inline(txt.strip()), txt, "a reference")))
         return ('<section class="references" aria-labelledby="refs-h"><h2 id="refs-h">References</h2>'
                 '<ol class="refs">%s</ol></section>' % "".join(items))
 
     # ------------------------------------------------------------------ blocks
     BLOCK_CMD = re.compile(r"\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*?)(?![A-Za-z])")
+
+    BLOCK_IN_GROUP = re.compile(BLOCK_CMD.pattern + r"|\\(?:bibliography|printbibliography)(?![A-Za-z])|\\begin\s*\{thebibliography\}")
+    LAST_COMMAND = re.compile(r"\\([A-Za-z@]+)\*?\s*((?:\[[^\]]*\]\s*|\{[^{}]*\}\s*)*)$")
+
+    def is_argument(self, before):
+        """Whether the group that follows BEFORE (the paragraph so far) is an argument of the command it ends with."""
+        m = self.LAST_COMMAND.search(before)
+        if not m:
+            return False
+        name, given = m.group(1), m.group(2).count("{")
+        d = self.macros.get(name)
+        if d and not d.get("delims"):
+            return given < d["nargs"] - (d["default"] is not None)
+        return given < (3 if name == "resizebox" else 2 if name in IGNORE2 or name in TWO_ARGS else
+                        1 if name in FORMAT or name in IGNORE1 or name in ("footnote", "caption", "makebox", "thanks") else 0)
 
     def heading_html(self, cmd, star, s, i):
         _, i = read_opt(s, i)
@@ -2400,6 +2618,16 @@ class Converter:
         numh = ('<span class="secnum">%s</span> ' % num) if num else ""
         return '<%s id="%s"%s>%s%s</%s>' % (tag, hid, cls, numh, th, tag), i
 
+    def guarded(self, read, tex, what, block=False):
+        """What read() returns; where it fails, the piece's own LaTeX, shown as code (and the rest of the paper is read)."""
+        try:
+            return read()
+        except Exception as e:                         # (a RecursionError too)
+            self.warn("%s could not be read, its LaTeX is shown (%s: %s)" % (what, type(e).__name__, str(e)[:80].replace("\n", " ")))
+            self.expansions = 0
+            h = "<pre><code>%s</code></pre>" % html.escape(tex.strip())
+            return ([h], False) if block else h
+
     def convert_block(self, s):
         out = []
         para = []
@@ -2408,7 +2636,7 @@ class Converter:
         def flush():
             text = "".join(para).strip()
             if text:
-                h = self.convert_inline(text).strip()
+                h = self.guarded(lambda: self.convert_inline(text).strip(), text, "a paragraph")
                 if h:
                     self.just_titled = False
                     cls = ' class="cont"' if state["cont"] else ""
@@ -2451,6 +2679,11 @@ class Converter:
                     k = match_brace(s, i)
                 except ParseError:
                     k = n
+                if self.BLOCK_IN_GROUP.search(s, i, k) and not self.is_argument("".join(para)):
+                    # ({\small \bibliography{refs}}, {\color{blue} \section{...} ...}: a heading is no part of a paragraph)
+                    s = s[:i] + s[i + 1:k - 1] + s[k:]
+                    n = len(s)
+                    continue
                 para.append(s[i:k])
                 i = k
                 continue
@@ -2509,9 +2742,9 @@ class Converter:
                     i = k
                     continue
                 body = s[k:end]
-                if env not in ("math", "array") and "".join(para).strip():
+                if env != "math" and "".join(para).strip():
                     flush()                    # the text before it first: all is converted in the paper's order
-                blocks, inline_cont = self.block_env(env, body)
+                blocks, inline_cont = self.guarded(lambda: self.block_env(env, body), s[i:after], env, block=True)
                 if blocks is None:
                     para.append(s[i:after])
                     i = after
@@ -2590,6 +2823,20 @@ class Converter:
                     self.setup_seen(s[i:k])
                 i = k
                 continue
+            if self.expandable(name) or name == "textcolor":   # (\new{\section{...} ...}: the headings in its argument)
+                try:
+                    if name == "textcolor":
+                        _, k = read_opt(s, j)
+                        _, k = read_group(s, k)
+                        exp, k = read_group(s, k)
+                    else:
+                        exp, k = self.expand_macro(name, s, j)
+                except ParseError:
+                    exp = None
+                if exp and self.BLOCK_IN_GROUP.search(exp):
+                    s = s[:i] + exp + s[k:]
+                    n = len(s)
+                    continue
             if name == "item":
                 self.warn("\\item outside a list, near: " + re.sub(r"\s+", " ", s[max(0, i - 80):i])[-60:])
                 flush()
@@ -2646,8 +2893,8 @@ class Converter:
             return [self.list_html(env, body)] + self.pop_footnotes(), True
         if env in TABULARS:
             return [self.tabular_html(env, body)] + self.pop_footnotes(), True
-        if env == "array":
-            return None, False
+        if env in INNER_MATH:                   # (a formula whose own opening was not understood: a formula still)
+            return [self.display_html("\\begin{%s}%s\\end{%s}" % (env, body, env), None, [])], True
         if env in FLOATS:
             return self.float_html(env, body), False
         if env in ("center", "centering"):
@@ -2907,6 +3154,8 @@ class Converter:
             if not self.meta["title"] and 3 <= len(plain_text(u.group(1))) <= 400:
                 self.meta["title"] = u.group(1)
             rest = rest[:u.start()] + "\n\n" + rest[u.end():]
+        if not t and not u:                     # ({\large \bf Title}: a group of its own, the first on the page)
+            t = re.search(r"(?<=\{)\s*\\large\s*\\(?:bf|bfseries)(?![A-Za-z])\s*", rest)
         if t:
             if rest[t.end():t.end() + 1] == "{":
                 g, e = read_group(rest, t.end()); s0 = t.start()
@@ -2933,12 +3182,21 @@ class Converter:
         at = next((i for i, l in enumerate(lines) if known and any(k in l[1] for k in known)), 0 if lines else None)
         if at is None:
             return body[:a0] + keep + body[a1:]
+        after = at + 1
         if not self.meta["authors"]:
             parts, marks = [], {}
             line = lines[at][2].strip()
+            while not balanced(line) and after < len(lines) and any(k in lines[after][1] for k in known):
+                line += " " + lines[after][2].strip()       # ({\bf A, B, \\ C and D}: the names go on)
+                after += 1
+            if not balanced(line):
+                line = drop_stray_braces(line)
             w = re.match(r"\{\s*(?:\\(?:bf|bfseries|large|Large|sc|scshape|normalsize)(?![A-Za-z])\s*)+", line)
             if w:                               # ({\bf A, B and C}: the font the whole line's, not the first name's)
-                g, e = read_group(line, 0)
+                try:
+                    g, e = read_group(line, 0)
+                except ParseError:                     # (a line of a longer group)
+                    g, e = None, 0
                 if g is not None and not line[e:].strip():
                     line = line[w.end():e - 1]
             for x in split_names(line):
@@ -2948,11 +3206,11 @@ class Converter:
                     if mk:
                         marks[len(parts)] = clean_mark(next(y for y in mk.groups() if y))
                     parts.append(name)
-            if parts and all(len(plain_text(x)) < 80 for x in parts):
+            if parts and all(len(plain_text(x)) < 80 and balanced(x) for x in parts):
                 self.meta["authors"], self.meta["author_marks"] = parts, marks
         if not self.meta["affil"]:
             groups, gm = [], {}
-            for mk, txt, p in lines[at + 1:]:
+            for mk, txt, p in lines[after:]:
                 if not mk and EMAIL_LINE.fullmatch(txt):      # (the e-mails: their own line, not an affiliation's)
                     self.meta["email"].append(re.sub(mark, " ", p).strip())
                     continue
@@ -3022,6 +3280,15 @@ class Converter:
         if not m["authors"] and getattr(self.args, "fallback_authors", None):
             m["authors"] = [a.strip() for a in self.args.fallback_authors.split(";") if a.strip()]
 
+    def meta_html(self, tex):
+        """A piece of the title page as HTML; where it cannot be read, its plain text."""
+        try:
+            return self.convert_inline(tex)
+        except Exception as e:
+            self.warn("a part of the title page could not be read (%s: %s)" % (type(e).__name__, str(e)[:60]))
+            self.expansions = 0
+            return html.escape(plain_text(tex))
+
     def title_block(self):
         self.fallbacks()
         m = self.meta
@@ -3031,13 +3298,13 @@ class Converter:
         parts.append('<l2m-slot name="settings"></l2m-slot><l2m-slot name="kicker"></l2m-slot>')
         title = self.args.title or m["title"]
         if title:
-            parts.append("<h1>%s</h1>" % (html.escape(title) if self.args.title else self.convert_inline(title)))
+            parts.append("<h1>%s</h1>" % (html.escape(title) if self.args.title else self.meta_html(title)))
         parts.append('<div class="titlemeta">')
         if m["authors"]:
             names = []
             marked = bool(m["author_marks"]) and bool(m["affil_marks"])
             for k, a in enumerate(m["authors"]):
-                ah = self.convert_inline(a).strip()
+                ah = self.meta_html(a).strip()
                 if marked and k in m["author_marks"]:
                     # (the institutions' marks first, then any note's, as written: Name\worksat{..}\footnote{..})
                     fm = re.search(r'((?:<sup class="fnref">.*?</sup>)+)$', ah, re.S)
@@ -3055,19 +3322,19 @@ class Converter:
             parts.append('<p class="authors">%s</p>' % joined)
         for k, a in enumerate(m["affil"]):
             mk = m["affil_marks"].get(k) if marked_affil(m) else None
-            parts.append('<p class="affil">%s%s</p>' % ("<sup>%s</sup> " % html.escape(mk) if mk else "", self.convert_inline(a)))
+            parts.append('<p class="affil">%s%s</p>' % ("<sup>%s</sup> " % html.escape(mk) if mk else "", self.meta_html(a)))
         for e in m["email"]:
-            parts.append('<p class="email">%s</p>' % self.convert_inline(e))
+            parts.append('<p class="email">%s</p>' % self.meta_html(e))
         if m["date"] and m["date"].strip():
-            parts.append('<p class="date">%s</p>' % self.convert_inline(m["date"]))
+            parts.append('<p class="date">%s</p>' % self.meta_html(m["date"]))
         for t in m["thanks"]:
-            parts.append('<p class="thanks">%s</p>' % self.convert_inline(t))
+            parts.append('<p class="thanks">%s</p>' % self.meta_html(t))
         parts.append("</div>")
         if m["abstract"]:
             parts.append('<section class="abstract" aria-labelledby="abstract-h"><h2 id="abstract-h">Abstract</h2>%s</section>'
                          % "".join(self.convert_block(m["abstract"])))
         if m["keywords"]:
-            parts.append('<p class="keywords"><strong>Keywords:</strong> %s</p>' % self.convert_inline(m["keywords"]))
+            parts.append('<p class="keywords"><strong>Keywords:</strong> %s</p>' % self.meta_html(m["keywords"]))
         parts.append("\x00TOC\x00")
         parts.append("</header>")
         return "".join(parts)
@@ -3099,6 +3366,7 @@ class Converter:
         if is_harvmac(raw):                   # a plain-TeX paper in harvmac: as LaTeX first
             self.info("harvmac: read as LaTeX")
             raw = harvmac_to_latex(raw)
+        raw = modern_class(raw, self.srcdir)
         text = strip_comments(raw)
         text = self.inline_inputs(text, self.srcdir)
         text = re.sub(r"\\iffalse(?![A-Za-z]).*?\\fi(?![A-Za-z])", "", text, flags=re.S)
@@ -3113,18 +3381,21 @@ class Converter:
         # aliases of definition commands, e.g. \let\newc\newcommand or \def\nc{\newcommand}
         defcmds = {"\\newcommand", "\\renewcommand", "\\providecommand", "\\def", "\\DeclareMathOperator"}
         aliases = {k: d["body"].strip() for k, d in self.macros.items() if d["body"].strip() in defcmds}
+        # (a driver asked for by name, [dvipdfmx], stops pdflatex at hyperref: left out, each engine knows its own)
+        pre = re.sub(r"(\\(?:documentclass|usepackage|RequirePackage)\s*\[)([^\]]*)\]",
+                     lambda m: m.group(1) + re.sub(r"(?:^|(?<=,))\s*(?:dvipdfmx?|dvips|dvipdf|dviout|platex|uplatex)\s*(?:,|$)", "", m.group(2)) + "]", pre)
         pre_c, body_c = pre, body      # what LaTeX compiles: the author's source, untouched apart from labels (and pictures)
         if aliases:
             pat = re.compile(r"\\(%s)(?![A-Za-z@])" % "|".join(map(re.escape, aliases)))
             self.parse_preamble(pat.sub(lambda m: aliases[m.group(1)], pre))
             body = pat.sub(lambda m: aliases[m.group(1)], body)
-        body = drop_stray_braces(body)
+        body = drop_stray_braces(self.open_empheq(body))
         self.scan_definitions(body)
         body = self.add_auto_labels(self.expand_env_shortcuts(body))
-        body_c = self.add_auto_labels(self.expand_env_shortcuts(body_c))
+        body_c = self.add_auto_labels(self.expand_env_shortcuts(self.open_empheq(body_c)))
         # the pictures, empty boxes in what LaTeX compiles for the numbers (they are drawn on their own, draw_pictures;
         # TikZ and pgfplots took most of the run): but for one holding a label, which keeps its place in the numbering
-        body_c = self.each_picture(body_c, self.PIC_ENV_RE, lambda src, env: src if "\\label" in src else "\\mbox{}")
+        body_c = self.each_picture(body_c, self.PIC_ENV_RE, lambda src, env: src if "\\label" in src else "\\rule{1pt}{1pt}")
         tmp = None
         if self.args.keep_build:
             self.build = Path(self.args.keep_build).resolve()
@@ -3140,7 +3411,10 @@ class Converter:
             # subequations only affects numbering, which LaTeX already did; authors sometimes let it cross items
             body = re.sub(r"\\(begin|end)\s*\{subequations\}", "", body)
             if not re.search(r"\\title\s*[\[{]", text):
-                body = self.find_handmade_title(self.hand_titlepage(body))
+                try:
+                    body = self.find_handmade_title(self.hand_titlepage(body))
+                except ParseError as e:                # (the title and authors: then the ones given, arXiv's)
+                    self.warn("the title page could not be read (%s)" % str(e)[:80])
             # a spacing set by hand (\parskip = .2\baselineskip, \tabcolsep=3pt): nothing to show
             body = re.sub(r"\\[A-Za-z]*(?:skip|sep|indent)\s*=\s*-?[\d.]+\s*(?:\\[A-Za-z]+|pt|cm|mm|em|ex|in|bp|sp)?"
                           r"(?:\s*(?:plus|minus)\s*-?[\d.]+\s*(?:\\[A-Za-z]+|pt|cm|mm|em|ex|in|bp|sp|fil+))*", "", body)
@@ -3212,7 +3486,7 @@ class Converter:
             "source": self.src.name, "engine": self.args.engine,
             "title": self.args.title or plain_text(self.meta["title"] or self.src.stem),
             # (the names alone: the notes written with them, e-mails and thanks, are the title's, not names)
-            "authors": [re.sub(r"^(and|&)\s+", "", plain_text(re.sub(r"(?<!\\)\\[,;:! ](?<!\\\\ )", " ", self.NOTE_GROUP.sub("", a))).strip().rstrip(",").strip())
+            "authors": [re.sub(r"^(and|&)\s+", "", plain_text(re.sub(r"(?<!\\)\\[,;:! ](?<!\\\\ )", " ", re.sub(r"\\orcid(?:link)?\s*\{[^{}]*\}", "", self.NOTE_GROUP.sub("", a)))).strip().rstrip(",").strip())
                         for a in self.meta["authors"]],
             **self.affil_data(),
             "kicker": self.args.kicker, "lang": self.args.lang,

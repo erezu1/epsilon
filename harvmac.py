@@ -336,6 +336,12 @@ def harvmac_to_latex(text):
                 return out + " ", k + 1
             return out, end
         return fn
+    # a reference named as a macro the paper has already (\def\gs{g_s} ... \ref\gs{M. B. Green ...}): the macro until there,
+    # the reference after it, as in TeX; the reference gets a name of its own (gsref), so the macro stays whole
+    for n in dict.fromkeys(m.group(2) for m in re.finditer(r"\\(lref|nref|ref)\s*\\([A-Za-z]+)", t)):
+        first = re.search(r"\\(?:lref|nref|ref)\s*\\%s(?![A-Za-z])" % n, t).start()
+        if re.search(r"\\[gx]?def\s*\\%s(?![A-Za-z])" % n, t[:first]):
+            t = t[:first] + re.sub(r"\\%s(?![A-Za-z])" % n, lambda _: "\\%sref" % n, t[first:])
     # a reference's name defined more than once: as TeX makes them, each \nref or \ref a reference of its own (and a
     # number), and an \lref one at its first citation after it; a citation means the latest. The later ones renamed
     # (name, namezz, namezzzz...), their citations with them
@@ -424,7 +430,7 @@ def harvmac_to_latex(text):
                 cl = list(re.finditer(r"\\centerline\s*\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}", head))
                 _sort_lines([c.group(1) for c in cl], authors, affil, emails)
                 rest = head[cl[-1].end():] if cl else head
-                rest = re.sub(r"^\s*(\\[a-z]+skip\s*[\d.]*\s*\w*\s*)*", "", rest)
+                rest = re.sub(r"^\s*(\\[a-z]+skip(?![A-Za-z])\s*(?:=?\s*-?[\d.]+\s*(?:true)?\s*[a-z]{2}(?![a-z]))?\s*)*", "", rest)
                 rest = re.sub(r"\\(noindent|medskip|bigskip|smallskip|vfill|eject|baselineskip\s*\d+pt)(?![A-Za-z])", "", rest).strip()
                 abstract = rest or None
         pre = re.sub(r"\\(Title|Date)(?![A-Za-z])", "", pre)
