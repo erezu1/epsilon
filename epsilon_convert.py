@@ -2542,8 +2542,10 @@ class Converter:
                 continue
             txt = it[j:] if balanced(it[j:]) else drop_stray_braces(it[j:])
             txt = re.sub(r"\\penalty-?\d+", "", txt)
-            txt = re.sub(r"\\(newblock|urlprefix|BibitemOpen|bibAnnoteFile|natexlab)(?![A-Za-z])", " ", txt)
+            txt = re.sub(r"\\(newblock|urlprefix|BibitemOpen|natexlab)(?![A-Za-z])", " ", txt)
             txt = re.sub(r"\\BibitemShut\s*\{[^}]*\}", "", txt)
+            txt = re.sub(r"\\bibAnnoteFile\s*\{[^{}]*\}\s*\{[^{}]*\}", "", txt)      # (revtex's older .bst: apsrev4-1long)
+            txt = re.sub(r"\\Doi\s*\{([^{}]*)\}(?=\s*\{)", lambda m: "\\href{https://doi.org/%s}" % m.group(1), txt)
             txt = re.sub(r"\\(bibinfo|bibfield)\s*\{[^}]*\}", "", txt)
             txt = re.sub(r"\\(bibnamefont|bibfnamefont|citenamefont|href@noop)(?![A-Za-z])", "", txt)
             txt = re.sub(r"\\Eprint\s*\{([^}]*)\}\s*\{([^}]*)\}", r"\\href{\1}{\2}", txt)

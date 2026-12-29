@@ -27,6 +27,8 @@ CASES = {
         {"refs.bib": "@article{b, author={A. Author}, title={A title}, journal={J}, year={2020}}"}),
     "a % in an address": ("", "\\cite{b} " + BIB % "\\bibitem{a} One, \\url{https://x.org/a%20b}.\n\\bibitem{b} Two.", ["a%20b", "Two."], ["bibitem"], 0, 0, {}),
     "a reference left open": ("", BIB % "\\bibitem{a} One {\\it open.\n\\bibitem{b} Two.}", ["One", "Two."], ["bibitem"], 0, 0, {}),
+    "revtex's older reference macros": ("", BIB % "\\bibitem{a} \\BibitemOpen A. One, \\Doi{10.1/x_2}{\\emph{Book}}\\BibitemShut{NoStop}\\bibAnnoteFile{NoStop}{a}",
+        ["A. One, Book"], ["NoStop", "10.1/"], 0, 0, {}),
     "a number set, then a list": ("", "{\\hbadness=10000\n\\begin{itemize}\\item one \\item two\\end{itemize}}", ["<li>"], ["10000", "itemize"], 0, 0, {}),
     "empheq": ("\\usepackage{empheq}", "\\begin{empheq}[box=\\fbox]{align} x&=1 \\label{a}\\end{empheq} (\\ref{a})", ["(1)"], ["empheq", "fbox"], 1, 0, {}),
     "lengths are no text": ("", "a\\rule[-1ex]{0pt}{3.5em} b \\fontsize{12}{14}\\selectfont c \\begin{tabular}{|c|}\\hline x \\\\ \\hline\\end{tabular}", ["a"], ["3.5em", "0pt", "14"], 0, 0, {}),
